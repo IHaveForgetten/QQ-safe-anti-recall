@@ -480,6 +480,29 @@ mod tests {
     }
 
     #[test]
+    fn partial_keys_still_monitor_and_report_per_account_has_key() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut e = Engine::new(AppPaths::new(dir.path().join("app")), Settings::default());
+        let cred = Some(DbCredential::new("00".repeat(32), "00".repeat(16)));
+        for (id, c) in [("100001", cred), ("200002", None), ("300003", None)] {
+            let info = paths::AccountDb {
+                account: id.into(),
+                db: dir.path().join(format!("{id}.db")),
+                db_bytes: 0,
+                modified: None,
+            };
+            let snapshot = crate::snapshot::SnapshotPaths { db: dir.path().join(format!("{id}-s.db")) };
+            e.accounts.push(AccountRuntime::new(info, snapshot, c, &e.paths.root));
+        }
+
+        let status = e.status((0, 0));
+        assert_eq!(status.state, MonitorState::Monitoring);
+        assert_eq!(status.message.as_deref(), Some("1 个账号监控中，2 个待就绪"));
+        let flags: Vec<bool> = status.accounts.iter().map(|a| a.has_key).collect();
+        assert_eq!(flags, vec![true, false, false]);
+    }
+
+    #[test]
     fn errors_back_off_mask_the_account_and_are_bounded() {
         let dir = tempfile::tempdir().unwrap();
         let mut e = Engine::new(AppPaths::new(dir.path().join("app")), Settings::default());

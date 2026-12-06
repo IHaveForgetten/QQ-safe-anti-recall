@@ -57,6 +57,7 @@ export function WizardPage() {
 
   const accounts = diag?.accounts ?? status.accounts;
   const readyAccounts = accounts.filter((a) => a.hasKey).length;
+  const anyReady = readyAccounts > 0;
   const allReady = accounts.length > 0 && readyAccounts === accounts.length;
   const progress = scanning && scanning.bytesTotal > 0 ? Math.round((scanning.bytesDone / scanning.bytesTotal) * 100) : 0;
 
@@ -291,9 +292,12 @@ export function WizardPage() {
                 {failure.advice && <div className="mt-0.5 text-xs text-muted-foreground">{failure.advice}</div>}
               </div>
             )}
-            {allReady && !failure && (
+            {anyReady && !failure && (
               <p className="mt-3 text-sm text-success">
-                {readyAccounts} 个账号的密钥已就绪。{status.lastCheckAt ? `上次检查 ${formatTime(status.lastCheckAt)}。` : ""}
+                {allReady
+                  ? `${readyAccounts} 个账号的密钥已就绪。`
+                  : `${readyAccounts}/${accounts.length} 个账号的密钥已就绪（其余账号未登录或待提取）。`}
+                {status.lastCheckAt ? `上次检查 ${formatTime(status.lastCheckAt)}。` : ""}
               </p>
             )}
           </section>
@@ -303,11 +307,13 @@ export function WizardPage() {
           <section className="surface mt-4 animate-recall-in p-4">
             <div className="flex items-center gap-2 text-[15px] font-medium">
               <Check className="h-4 w-4 text-success" />
-              {allReady ? "监控已开启" : "已进入主窗口"}
+              {anyReady ? "监控已开启" : "已进入主窗口"}
             </div>
             <p className="mt-2 text-sm leading-6 text-muted-foreground">
-              {allReady
-                ? "QQ-safe-anti-recall 会在托盘里安静地待着。有人撤回消息时，右下角会弹出提醒，记录同时保存到撤回时间线。关掉窗口它也不会退出。"
+              {anyReady
+                ? allReady
+                  ? "QQ-safe-anti-recall 会在托盘里安静地待着。有人撤回消息时，右下角会弹出提醒，记录同时保存到撤回时间线。关掉窗口它也不会退出。"
+                  : `已有 ${readyAccounts}/${accounts.length} 个账号开始监控，QQ-safe-anti-recall 会在托盘里安静地待着。有人撤回消息时，右下角会弹出提醒，记录同时保存到撤回时间线；未登录的账号以后登录时可再从设置里打开向导提取密钥。`
                 : "目前还没有可监控的账号。登录 QQ 后，在设置里点“打开向导”重新提取密钥即可。"}
             </p>
             <ul className="mt-3 space-y-1.5 text-sm text-muted-foreground">

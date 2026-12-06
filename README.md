@@ -111,7 +111,8 @@ target\release\bundle\nsis\QQ-safe-anti-recall_0.1.0_x64-setup.exe
 | 安装前端依赖 | `npm install` |
 | 前端类型检查 | `npm run typecheck` |
 | 前端生产构建 | `npm run build` |
-| 核心库全部单测（97 项） | `cargo test -p qq-safe-anti-recall-core` |
+| 核心库全部单测（124 项） | `cargo test -p qq-safe-anti-recall-core --lib` |
+| 桌面壳单测（11 项） | `cargo test -p qq-safe-anti-recall --lib` |
 | 编译桌面壳（debug） | `cargo build -p qq-safe-anti-recall` |
 | 以开发模式启动整个应用 | `npm run tauri dev` |
 | 直接运行已编译的程序 | `target\debug\qq-safe-anti-recall.exe` |
@@ -173,7 +174,7 @@ npx tauri build
 
 ## 六、端到端验收清单
 
-已由自动化验证的部分：核心库 97 项单测全部通过；本机真实库上完成密钥提取、解密、表结构自省与撤回提示结构校准；前端类型检查与生产构建通过；桌面壳完整编译通过；五个页面在深浅色主题下截图验收通过。
+已由自动化验证的部分：核心库 124 项单测与桌面壳 11 项单测全部通过；本机真实库上完成密钥提取、解密、表结构自省与撤回提示结构校准；前端类型检查与生产构建通过；桌面壳完整编译通过；五个页面在深浅色主题下截图验收通过。
 
 **需要你配合的部分**（建议按此顺序）：
 
@@ -213,7 +214,7 @@ npx tauri build
 空闲时每 500 ms 只读一次文件属性；有变化才复制约 1 MB 的 WAL 并做一次索引范围查询。后台线程优先级低于正常，连续出错时指数退避。
 
 **为什么「跟随 QQ 启停」要靠改快捷方式，而不是后台守护？**
-如果 QQ 退出时 QQ-safe-anti-recall 也彻底结束进程，就没有任何东西能在下次 QQ 启动时把它拉起；除非注册系统服务、WMI 事件订阅或计划任务，那会改变系统配置，也与本工具「不改 QQ、不注入、只本机只读」的定位冲突。把快捷方式指向 `QQ-safe-anti-recall.exe --launch-qq`，让 QQ-safe-anti-recall 成为入口，是最轻、可一键还原的做法：它启动 QQ、静默驻留托盘，QQ 退出后延迟 5 秒确认不是重启，再自行关闭。若 QQ-safe-anti-recall 已在运行，再次点击该快捷方式会由单实例机制交给已有实例去启动 QQ，不会开第二个窗口。
+如果 QQ 退出时 QQ-safe-anti-recall 也彻底结束进程，就没有任何东西能在下次 QQ 启动时把它拉起；除非注册系统服务、WMI 事件订阅或计划任务，那会改变系统配置，也与本工具「不改 QQ、不注入、只本机只读」的定位冲突。把快捷方式指向 `qq-safe-anti-recall.exe --launch-qq`，让 QQ-safe-anti-recall 成为入口，是最轻、可一键还原的做法：它启动 QQ、静默驻留托盘，QQ 退出后延迟 5 秒确认不是重启，再自行关闭。若 QQ-safe-anti-recall 已在运行，再次点击该快捷方式会由单实例机制交给已有实例去启动 QQ，不会开第二个窗口。
 
 **为什么有的图片撤回后只有文件名、看不到原图？**
 工具只能在 QQ 已把图片落地到本机时保全它：优先用消息里的 `45812` 本地路径，其次按 `45402` 的 MD5 在 `nt_qq\nt_data\Pic\<月份>\Ori|Thumb` 里找原图（数据库里是大写、缓存里是小写，匹配时忽略大小写）。如果 QQ 从未下载原图、或已自行清理缓存，就没有字节可复制——工具不会伪造图片，这条记录会明确提示「QQ 没有在本机留下这张图片」。本机实测私聊图片约 50/51 可保全，群聊图片若从未点开原图则命中率会低很多，点开过一次再撤回通常就能保全。可用 `cargo run -p qq-safe-anti-recall-core --example probe -- --media` 查看命中统计，`--window 1 0` 会同时打印「归档图片 / 撤回记录里的图片」的保全数量。保全的图片按 MD5 去重，副本保存在 `%LOCALAPPDATA%\QQ-safe-anti-recall\media\`，会随归档累积；不需要时可在数据目录里手动删除该文件夹，不影响文字记录。
