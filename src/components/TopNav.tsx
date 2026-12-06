@@ -67,7 +67,7 @@ export function TopNav({
           </span>
         </span>
         <div className="brand-text min-w-0 leading-none">
-          <div className="truncate text-[15px] font-bold tracking-[-0.03em]">QQ-SAFE-ANTI-RECALL</div>
+          <div className="text-[15px] font-bold leading-[1.2] tracking-[-0.03em]">QQ-SAFE-ANTI-RECALL</div>
           <div className="mt-1.5 truncate text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">撤回消息留痕</div>
         </div>
       </button>

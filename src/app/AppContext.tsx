@@ -13,10 +13,18 @@ import {
 export type Phase = "wizard" | "main";
 
 const SETUP_DONE_KEY = "qq-safe-anti-recall.setupDone";
+/** The key used before the project was renamed; read once so existing users keep their state. */
+const LEGACY_SETUP_DONE_KEY = "qqplus.setupDone";
 
 export function readStoredPhase(): Phase {
   try {
-    return window.localStorage.getItem(SETUP_DONE_KEY) === "1" ? "main" : "wizard";
+    if (window.localStorage.getItem(SETUP_DONE_KEY) === "1") return "main";
+    if (window.localStorage.getItem(LEGACY_SETUP_DONE_KEY) === "1") {
+      window.localStorage.setItem(SETUP_DONE_KEY, "1");
+      window.localStorage.removeItem(LEGACY_SETUP_DONE_KEY);
+      return "main";
+    }
+    return "wizard";
   } catch {
     return "wizard";
   }

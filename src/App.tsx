@@ -11,16 +11,28 @@ import { WizardPage } from "./pages/Wizard";
 import { cn, windowRole } from "./lib/utils";
 
 const SIDEBAR_KEY = "qq-safe-anti-recall.sidebarCollapsed";
+/** The key used before the project was renamed; read once so existing users keep their state. */
+const LEGACY_SIDEBAR_KEY = "qqplus.sidebarCollapsed";
+
+function readCollapsed(): boolean {
+  try {
+    const current = window.localStorage.getItem(SIDEBAR_KEY);
+    if (current !== null) return current === "1";
+    const legacy = window.localStorage.getItem(LEGACY_SIDEBAR_KEY);
+    if (legacy !== null) {
+      window.localStorage.setItem(SIDEBAR_KEY, legacy);
+      window.localStorage.removeItem(LEGACY_SIDEBAR_KEY);
+      return legacy === "1";
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
 
 function Shell() {
   const [page, setPage] = useState<Page>("timeline");
-  const [collapsed, setCollapsed] = useState(() => {
-    try {
-      return window.localStorage.getItem(SIDEBAR_KEY) === "1";
-    } catch {
-      return false;
-    }
-  });
+  const [collapsed, setCollapsed] = useState(readCollapsed);
   const { phase } = useApp();
 
   const toggleCollapse = () =>
