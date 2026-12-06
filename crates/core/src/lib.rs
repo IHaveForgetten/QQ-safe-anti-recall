@@ -1,4 +1,4 @@
-//! qqplus-core: read-only snapshot core for QQ-plus.
+//! qq-safe-anti-recall-core: read-only snapshot core for QQ-safe-anti-recall.
 //!
 //! Everything in this crate treats QQ as strictly off-limits for writes. Only
 //! two modules touch QQ at all:
@@ -15,16 +15,19 @@ pub mod cipher;
 pub mod config;
 pub mod error;
 pub mod keyfind;
+pub mod media;
 pub mod model;
 pub mod monitor;
 pub mod parser;
 pub mod paths;
 pub mod poll;
 pub mod proto;
+pub mod qqproc;
 pub mod recall;
 pub mod revoke;
 pub mod schema;
 pub mod secret;
+pub mod sessions;
 pub mod setup;
 pub mod snapshot;
 

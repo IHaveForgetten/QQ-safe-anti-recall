@@ -1,0 +1,14 @@
+[
+  {
+    "shot": "shot_01_intro",
+    "t": 0.0,
+    "kind": "whoosh",
+    "detail": "intro"
+  },
+  {
+    "shot": "shot_01_intro",
+    "t": 2.3,
+    "kind": "chime",
+    "detail": "brand_reveal"
+  }
+]

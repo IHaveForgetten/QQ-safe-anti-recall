@@ -1,8 +1,8 @@
-# QQ-plus
+# QQ-safe-anti-recall
 
 常驻 Windows 托盘的 QQ 撤回消息留痕工具。它在后台**被动读取本机消息库**，把新到的消息预先留存到本机加密归档；有人撤回时弹出提醒卡片，并在「撤回时间线」里留下可搜索、可回看的记录。
 
-> **必须先说明**：任何第三方工具都无法承诺「绝对不封号」。QQ-plus 的做法是消除三类已知检测面——**客户端文件被改动、进程被篡改、异常登录会话**，但它仍属于第三方工具，理论上仍存在风险。请仅在你本人设备上、对你本人账号使用，并自行判断是否接受这一风险。
+> **必须先说明**：任何第三方工具都无法承诺「绝对不封号」。QQ-safe-anti-recall 的做法是消除三类已知检测面——**客户端文件被改动、进程被篡改、异常登录会话**，但它仍属于第三方工具，理论上仍存在风险。请仅在你本人设备上、对你本人账号使用，并自行判断是否接受这一风险。
 
 ---
 
@@ -13,6 +13,19 @@
 - 一次性**只读**扫描 QQ 进程内存，取出消息库密钥，用真实数据库验证后经 DPAPI 加密缓存到本机。
 - 持续把 QQ 的 `nt_msg.db` 与 `-wal` **字节级只读复制**成一份快照，在快照上解密、读取新增行、写入本机加密归档。
 - 当出现撤回提示、或已归档的消息行被清空/删除时，生成撤回记录并弹出提醒。
+- 把**当前筛选结果**导出为 Markdown、TXT、Excel（真 `.xlsx`）或 HTML；HTML 是离线可打开的聊天界面，含会话列表、头像、时间分隔、左右气泡、撤回标记、搜索、明暗主题与详情展开。
+- **图片防撤回**：消息被归档时，就把它在 QQ 图片缓存里的原图字节复制到本机 `%LOCALAPPDATA%\QQ-safe-anti-recall\media\`，撤回后仍能在时间线里看缩略图、点开原图；导出时图片会一并写入 `exports\media\`，HTML 则直接内嵌图片，单文件离线可看。
+- **多图不丢**：QQ 把一次选择的多张图片合并成一条消息（同一行里多个段）时，每个附件都单独保全字节、单独生成撤回记录；额外的段持久化在归档库的 `message_media` 表里，所以工具在发送与撤回之间重启也不会只剩第一张。视频、PPTX、Markdown 等文件附件同样会复制缓存字节，时间线里可直接打开。
+- 「设置 → 记录的消息类型」可分别开关文字、图片、视频、PPTX、Markdown、其他文件、表情、语音、其他内容；关掉的类型不归档、不保全附件、不生成撤回记录。
+- 「设置 → 只记录指定的人」可以把记录范围收窄到**勾选的会话**：列表直接显示 QQ 自己的会话名（对方昵称/备注、群名）、私聊的 QQ 号、消息条数与最后活跃时间，可按 **QQ 名、QQ 号或群号**搜索（群聊还会把最近发言的人列进「也叫」里，同样可搜），并可一键「全选群聊」「全选好友」。首次运行的向导第三步「选择记录范围」里也能设置。未勾选的会话不归档、不保全附件、不生成撤回记录，导出也不会包含它们；不打开开关时仍然记录全部会话。账号级开关仍在「设置 → 监控 → 监控的账号」。
+- 把鼠标移到**左上角的 QQ-SAFE-ANTI-RECALL 图标**上会出现收起/展开侧栏的图标，点击即可切换为 64px 图标栏；收起状态会记住，窄窗口自动变成顶部横条。
+- 窗口标题栏与**任务栏图标**固定使用侧栏左上角那枚「红色气泡 + 回退箭头」，并跟随系统明暗主题换色。任务栏图标由程序自己设置（`ICON_BIG`），不会被启动它的快捷方式图标（例如 QQ 企鹅）顶掉。
+- 底部状态栏的「消息库」大小每轮都重新读取主库与 WAL 的实际字节，QQ 写入后会跟着变化，不再停在发现账号时的大小。
+
+### 检查耗时
+每轮检查跳过了两处重复的大 IO：主库文件指纹未变化且 WAL 世代未变时，不再逐页扫描并哈希整份主库；同一 WAL 世代内只追加新增帧，不再整份复制。消失检测的候选条件（账号、表、时间窗、可用性）下推到 SQL，不再为每张表反序列化数千条无关归档行。QQ 图片缓存索引分开按 60 秒 / 5 分钟节流，且查找时不再反复 `stat` 文件。
+
+会话读取也改为**一条 JSON1 JOIN** 批量取回所有会话的新行，避免逐会话 prepare/seek；`40027 IS NULL` 的系统行查询改用可走索引的 `IS NULL`，不再每轮 `COALESCE` 全表扫描。本机真实库基准：行读取从约 3.2 秒降到约 0.2 秒；普通变更轮询约 0.6 秒，启动约 2.4 秒，撤回确认时的全量快照约 1.2 秒。可用 `cargo run -p qq-safe-anti-recall-core --example probe -- --bench-poll` 复测。
 
 ### 不做
 
@@ -24,14 +37,14 @@
 | 不直接用 SQLite 打开 QQ 原库 | 不加锁、不写入、不重命名、不删除 `Tencent Files` 下任何内容 |
 | 不回溯历史 | 工具安装之前的消息不导入；对方撤回时尚未被归档的内容显示「内容未归档」并保留提示文案 |
 
-所有产物只在 `%LOCALAPPDATA%\QQ-plus\`：归档库、快照、密钥、日志、设置、诊断报告。除可选的「开机自启」写入当前用户登录项外，不改注册表。
+所有产物只在 `%LOCALAPPDATA%\QQ-safe-anti-recall\`：归档库、快照、密钥、日志、设置、诊断报告。除可选的「开机自启」写入当前用户登录项外，不改注册表。
 
 ---
 
 ## 二、工作原理
 
 ```
-QQ 进程内存 ──(一次性只读扫描)──> 密钥 ──DPAPI──> %LOCALAPPDATA%\QQ-plus\secrets\
+QQ 进程内存 ──(一次性只读扫描)──> 密钥 ──DPAPI──> %LOCALAPPDATA%\QQ-safe-anti-recall\secrets\
 QQ nt_msg.db / -wal ──(字节级只读复制)──> 本地快照 ──SQLCipher 解密──> 尾部窗口差分
                                                                      │
                                        新行 ──> 加密归档 messages 表
@@ -72,7 +85,7 @@ QQ nt_msg.db / -wal ──(字节级只读复制)──> 本地快照 ──SQLC
 
 - 聊天原文、密钥、完整账号号码**不会**出现在日志与诊断输出里；界面与报告中账号显示前三位，其余为 `*`。
 - 诊断程序只输出结构信息：表名、列名、行数、Protobuf 字段号与值形态（位数/字节数），不输出文本内容。
-- 归档库与快照都位于本机用户目录，可随时在「设置 → 清空归档」或「打开数据目录」中处理。卸载后如需彻底清除，删除 `%LOCALAPPDATA%\QQ-plus\` 即可。
+- 归档库与快照都位于本机用户目录，可随时在「设置 → 清空归档」或「打开数据目录」中处理。卸载后如需彻底清除，删除 `%LOCALAPPDATA%\QQ-safe-anti-recall\` 即可。
 
 ---
 
@@ -81,7 +94,7 @@ QQ nt_msg.db / -wal ──(字节级只读复制)──> 本地快照 ──SQLC
 NSIS 安装包已生成：
 
 ```
-target\release\bundle\nsis\QQ-plus_0.1.0_x64-setup.exe
+target\release\bundle\nsis\QQ-safe-anti-recall_0.1.0_x64-setup.exe
 ```
 
 当前用户安装模式、简体中文、x64。安装包为构建产物，位于已被 `.gitignore` 忽略的 `target/` 下，不会入库。日常调试也可以跳过安装，直接用开发模式或运行已编译出的可执行文件。
@@ -98,10 +111,10 @@ target\release\bundle\nsis\QQ-plus_0.1.0_x64-setup.exe
 | 安装前端依赖 | `npm install` |
 | 前端类型检查 | `npm run typecheck` |
 | 前端生产构建 | `npm run build` |
-| 核心库全部单测（97 项） | `cargo test -p qqplus-core` |
-| 编译桌面壳（debug） | `cargo build -p qqplus` |
+| 核心库全部单测（97 项） | `cargo test -p qq-safe-anti-recall-core` |
+| 编译桌面壳（debug） | `cargo build -p qq-safe-anti-recall` |
 | 以开发模式启动整个应用 | `npm run tauri dev` |
-| 直接运行已编译的程序 | `target\debug\qqplus.exe` |
+| 直接运行已编译的程序 | `target\debug\qq-safe-anti-recall.exe` |
 | 浏览器里单独预览界面（模拟数据，不接触真实 QQ） | `npm run dev` 后打开 `http://localhost:1420/`；`?setup` 强制首次向导，`?window=toast` 预览提醒窗 |
 
 `npm run tauri dev` 会自动执行 `beforeDevCommand`（`npm run dev`）并连接固定端口 1420。
@@ -110,13 +123,13 @@ target\release\bundle\nsis\QQ-plus_0.1.0_x64-setup.exe
 
 ```bash
 # 只读取已缓存的密钥，输出账号、表结构、列、行数等脱敏信息
-cargo run -p qqplus-core --example diag
+cargo run -p qq-safe-anti-recall-core --example diag
 
 # 附加快照解密、撤回提示结构采样（只输出字段号与值形态）
-cargo run -p qqplus-core --example diag -- --tips 20000 --rows 400
+cargo run -p qq-safe-anti-recall-core --example diag -- --tips 20000 --rows 400
 
 # 加上一次性只读内存扫描，重新提取并缓存密钥
-cargo run -p qqplus-core --example diag -- --scan
+cargo run -p qq-safe-anti-recall-core --example diag -- --scan
 ```
 
 参数：`--tips N` 在最近 N 行里采样撤回提示；`--rows N` 控制每张表尾部统计行数。
@@ -125,13 +138,13 @@ cargo run -p qqplus-core --example diag -- --scan
 
 ```bash
 # 最近 60 到 30 分钟之间新增了哪些行、字段结构是什么
-cargo run -p qqplus-core --example probe -- --window 60 30
+cargo run -p qq-safe-anti-recall-core --example probe -- --window 60 30
 
 # 索引结构、消息 id 与时间的关系、各取数方案耗时
-cargo run -p qqplus-core --example probe -- --layout
+cargo run -p qq-safe-anti-recall-core --example probe -- --layout
 
 # 每个会话的最新行、撤回提示取证、程序会如何判定
-cargo run -p qqplus-core --example probe -- --deep
+cargo run -p qq-safe-anti-recall-core --example probe -- --deep
 ```
 
 `probe` 会把归档库里的记录数与最近归档消息一并打印，可用于确认新消息是否已被工具读到。它使用独立的快照目录，不会干扰正在运行的程序。
@@ -152,7 +165,9 @@ npx tauri build
 2. 首次运行向导：查看环境检测结果与零侵入说明 → 「一键提取密钥」→ 完成。未登录的账号会提示「当前未登录，登录后可在向导里重新提取」。
 3. 之后程序常驻托盘：左键单击显示主窗口，右键菜单可显示窗口、暂停/恢复监控、退出；关闭窗口默认最小化到托盘。
 4. 有人撤回消息时，托盘附近弹出提醒卡片（约 6 秒、悬停暂停、点击跳到对应记录）；「撤回时间线」按日期分组，可搜索、按群聊/私聊与未读筛选、复制、标记已读、删除。
-5. 「设置」里可配置开机自启、检查间隔、免打扰、提醒是否显示原文、未撤回消息保留天数；「诊断」里可查看版本、账号与密钥状态、表结构与运行统计，并复制脱敏报告或导出 JSON。
+5. 时间线「导出 / Export」区的四个按钮按当前筛选结果生成文件，保存到 `%LOCALAPPDATA%\QQ-safe-anti-recall\exports\`；点「打开导出目录」可直接查看。HTML 版本双击即可在浏览器打开，不依赖网络与本项目。
+6. 「设置」里可配置开机自启、检查间隔、免打扰、提醒是否显示原文、未撤回消息保留天数，以及按类型选择要记录的消息；「诊断」里可查看版本、账号与密钥状态、表结构与运行统计，并复制脱敏报告或导出 JSON。
+7. **让工具跟着 QQ 一起开关**：在左侧栏「QQ 启动器」页点「生成 QQ-safe-anti-recall 快捷方式」，桌面会生成 `QQ-safe-anti-recall.lnk`，沿用 QQ 的原图标并以 `--launch-qq` 启动；原 QQ 快捷方式备份为 `QQ.原版.lnk`（点「恢复」即可还原）。此后点 QQ-safe-anti-recall 图标由它启动 QQ、自己静默留在托盘，QQ 退出约 5 秒后自动关闭。也可以手动把任意快捷方式的目标改成 `…\qq-safe-anti-recall.exe --launch-qq`。只在你点击按钮时才会改动快捷方式；QQ 安装目录、进程和数据库都不会被修改或注入。
 
 ---
 
@@ -162,7 +177,7 @@ npx tauri build
 
 **需要你配合的部分**（建议按此顺序）：
 
-1. 用 `npm run tauri dev` 或 `target\debug\qqplus.exe` 启动，确认托盘常驻、关闭窗口不退出。
+1. 用 `npm run tauri dev` 或 `target\debug\qq-safe-anti-recall.exe` 启动，确认托盘常驻、关闭窗口不退出。
 2. 完成向导的「一键提取密钥」；之后重启 QQ 与本工具，确认不再触发内存扫描、状态仍显示「密钥已就绪」。
 3. 用另一个账号发一条消息并撤回，确认在一个检查间隔 + 2 秒内弹出提醒，时间线出现记录（会话、发送者、原文或媒体类型、撤回时间、撤回者）。
 4. 对比工具运行前后 QQ 安装目录的文件哈希，确认没有变化。
@@ -179,7 +194,7 @@ npx tauri build
 只在手动点击「一键提取密钥」时发生一次，属于预期行为。本程序对 QQ 进程只申请查询与读取两种权限，不写入任何内容。
 
 **发消息再撤回，没有任何提醒？**
-先确认三点：顶部状态是「监控中」；消息发出后等 3–5 秒再撤回（让工具先归档，默认 2 秒一轮）；已安装带本次修复的版本。早期版本按 `rowid` 取「最新行」，而 QQ 的消息 id 并不按时间递增，绝大多数新消息根本没进入读取窗口；随后一版误用 `40058` 作游标，启动后即卡死。现已改用 `40003` 会话内递增序号，并把「已归档的行消失或被改写成系统提示」作为主要撤回信号。若仍无反应，先 `cd E:\WorkSpace\QQ-plus`（PowerShell 不要写 `cd /d`），再运行 `cargo run -p qqplus-core --example probe -- --window 10 0` 查看最近十分钟的真实行结构（只输出字段号与长度，不含聊天内容）；`--replay` 可验证游标能否取回新行。
+先确认三点：顶部状态是「监控中」；消息发出后等 3–5 秒再撤回（让工具先归档，默认 2 秒一轮）；已安装带本次修复的版本。早期版本按 `rowid` 取「最新行」，而 QQ 的消息 id 并不按时间递增，绝大多数新消息根本没进入读取窗口；随后一版误用 `40058` 作游标，启动后即卡死。现已改用 `40003` 会话内递增序号，并把「已归档的行消失或被改写成系统提示」作为主要撤回信号。若仍无反应，先 `cd E:\WorkSpace\QQ-safe-anti-recall`（PowerShell 不要写 `cd /d`），再运行 `cargo run -p qq-safe-anti-recall-core --example probe -- --window 10 0` 查看最近十分钟的真实行结构（只输出字段号与长度，不含聊天内容）；`--replay` 可验证游标能否取回新行。
 
 
 **提示「请以管理员身份运行一次」？**
@@ -197,7 +212,28 @@ npx tauri build
 **会拖慢 QQ 吗？**
 空闲时每 500 ms 只读一次文件属性；有变化才复制约 1 MB 的 WAL 并做一次索引范围查询。后台线程优先级低于正常，连续出错时指数退避。
 
+**为什么「跟随 QQ 启停」要靠改快捷方式，而不是后台守护？**
+如果 QQ 退出时 QQ-safe-anti-recall 也彻底结束进程，就没有任何东西能在下次 QQ 启动时把它拉起；除非注册系统服务、WMI 事件订阅或计划任务，那会改变系统配置，也与本工具「不改 QQ、不注入、只本机只读」的定位冲突。把快捷方式指向 `QQ-safe-anti-recall.exe --launch-qq`，让 QQ-safe-anti-recall 成为入口，是最轻、可一键还原的做法：它启动 QQ、静默驻留托盘，QQ 退出后延迟 5 秒确认不是重启，再自行关闭。若 QQ-safe-anti-recall 已在运行，再次点击该快捷方式会由单实例机制交给已有实例去启动 QQ，不会开第二个窗口。
+
+**为什么有的图片撤回后只有文件名、看不到原图？**
+工具只能在 QQ 已把图片落地到本机时保全它：优先用消息里的 `45812` 本地路径，其次按 `45402` 的 MD5 在 `nt_qq\nt_data\Pic\<月份>\Ori|Thumb` 里找原图（数据库里是大写、缓存里是小写，匹配时忽略大小写）。如果 QQ 从未下载原图、或已自行清理缓存，就没有字节可复制——工具不会伪造图片，这条记录会明确提示「QQ 没有在本机留下这张图片」。本机实测私聊图片约 50/51 可保全，群聊图片若从未点开原图则命中率会低很多，点开过一次再撤回通常就能保全。可用 `cargo run -p qq-safe-anti-recall-core --example probe -- --media` 查看命中统计，`--window 1 0` 会同时打印「归档图片 / 撤回记录里的图片」的保全数量。保全的图片按 MD5 去重，副本保存在 `%LOCALAPPDATA%\QQ-safe-anti-recall\media\`，会随归档累积；不需要时可在数据目录里手动删除该文件夹，不影响文字记录。
+
 ---
+
+### 磁盘占用与维护
+
+Rust 的 `target/` 只是编译缓存，已被 `.gitignore` 忽略，**不是程序数据**。开发时完整调试符号会让 `target/debug` 膨胀到数 GB；本项目已在根 `Cargo.toml` 设置 `[profile.dev] debug = 0`，并让桌面端 `qq_safe_anti_recall_lib` 只生成 `rlib`（Tauri 模板里的 `staticlib` / `cdylib` 是移动端遗留，Windows 上会额外产生约 1 GB 的 `.lib`）。需要彻底清理时运行 `cargo clean`——它会删掉整个 `target/`，**包括里面的安装包**，所以仓库根目录保留了一份 `QQ-safe-anti-recall-0.1.0-setup.exe`；清理后下次打包需重新编译。
+
+程序运行时的数据都在 `%LOCALAPPDATA%\QQ-safe-anti-recall\`：
+
+| 目录 | 说明 |
+| --- | --- |
+| `archive.db` / `-wal` | 加密归档，按「设置 → 保留天数」自动清理旧消息 |
+| `snapshot/` | QQ 消息库的只读副本，大小随 QQ 库变化，固定约 160 MB |
+| `media/` | 图片 / 视频 / 文档等附件保全副本，按 MD5 去重 |
+| `exports/` | 每次导出生成的文件与 `exports/media/` 附件 |
+
+`media/` 与 `exports/` 会随使用累积，可安全手动删除（不影响文字记录）；`snapshot/` 和 `diagnostics/` 里的数据库副本也可以删，程序或诊断工具下次会自动重建。
 
 ## 八、来源与许可
 

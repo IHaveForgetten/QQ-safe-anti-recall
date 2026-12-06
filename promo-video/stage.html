@@ -1,0 +1,860 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=1920, height=1080, initial-scale=1" />
+<title>QQ-safe-anti-recall Capture Stage</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  :root { color-scheme: dark; }
+  html, body {
+    width: 1920px;
+    height: 1080px;
+    overflow: hidden;
+    background: #0a0c10;
+    color: #f4f4f0;
+    font-family: "Noto Sans SC", "Microsoft YaHei UI", "Segoe UI", system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    user-select: none;
+  }
+
+  /* Studio Windows 11 Desktop Stage */
+  #stage {
+    position: relative;
+    width: 1920px;
+    height: 1080px;
+    overflow: hidden;
+    background:
+      radial-gradient(1100px 680px at 74% 34%, rgba(215, 36, 29, 0.12), transparent 65%),
+      radial-gradient(900px 620px at 22% 72%, rgba(52, 84, 130, 0.16), transparent 65%),
+      linear-gradient(135deg, #0b0d12 0%, #12151d 55%, #0c0e13 100%);
+    transition: transform 650ms cubic-bezier(0.22, 1, 0.36, 1);
+    transform-origin: center center;
+  }
+  #stage::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background-image:
+      linear-gradient(to right, rgba(255,255,255,0.03) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(255,255,255,0.03) 1px, transparent 1px);
+    background-size: 48px 48px;
+    pointer-events: none;
+  }
+
+  /* Desktop Shortcut Icons (visible in desktop_toast mode) */
+  .desktop-icons {
+    position: absolute;
+    top: 32px;
+    left: 32px;
+    display: flex;
+    flex-direction: column;
+    gap: 22px;
+    z-index: 2;
+    opacity: 0;
+    transition: opacity 250ms ease;
+  }
+  body.mode-desktop .desktop-icons { opacity: 1; }
+  .d-icon {
+    width: 78px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    text-align: center;
+    font-size: 12px;
+    color: #eef0f4;
+    text-shadow: 0 1px 4px rgba(0,0,0,0.85);
+  }
+  .d-icon-box {
+    width: 44px;
+    height: 44px;
+    display: grid;
+    place-items: center;
+    background: rgba(255,255,255,0.08);
+    border: 1px solid rgba(255,255,255,0.14);
+    border-radius: 6px;
+  }
+  .d-icon-box.qq-safe-anti-recall {
+    background: #F04438;
+    border-color: rgba(255,255,255,0.22);
+    border-radius: 0;
+    position: relative;
+  }
+  .d-icon-box.qq-safe-anti-recall .lnk-arrow {
+    position: absolute;
+    left: 2px;
+    bottom: 2px;
+    width: 12px;
+    height: 12px;
+    background: #fff;
+    color: #111;
+    font-size: 9px;
+    font-weight: 700;
+    display: grid;
+    place-items: center;
+  }
+
+  /* Windows 11 Taskbar */
+  .taskbar {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 44px;
+    background: rgba(18, 20, 26, 0.88);
+    backdrop-filter: blur(20px);
+    border-top: 1px solid rgba(255,255,255,0.08);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 14px;
+    z-index: 40;
+  }
+  .tb-left { width: 220px; font-size: 11px; color: rgba(255,255,255,0.55); display: flex; align-items: center; gap: 8px; }
+  .tb-center { display: flex; align-items: center; gap: 6px; }
+  .tb-btn {
+    width: 34px;
+    height: 34px;
+    border-radius: 5px;
+    display: grid;
+    place-items: center;
+    position: relative;
+  }
+  .tb-btn.active { background: rgba(255,255,255,0.09); }
+  .tb-btn.active::after {
+    content: "";
+    position: absolute;
+    bottom: 2px;
+    width: 14px;
+    height: 2.5px;
+    border-radius: 2px;
+    background: #f04438;
+  }
+  .tb-btn.qq-active::after {
+    content: "";
+    position: absolute;
+    bottom: 2px;
+    width: 14px;
+    height: 2.5px;
+    border-radius: 2px;
+    background: #38bdf8;
+  }
+  .tb-tray {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 11px;
+    color: rgba(255,255,255,0.88);
+  }
+  .tray-pill {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 8px;
+    border-radius: 4px;
+    background: rgba(255,255,255,0.04);
+  }
+  .tray-qq-safe-anti-recall {
+    width: 18px;
+    height: 18px;
+    background: #f04438;
+    display: grid;
+    place-items: center;
+    box-shadow: 0 0 0 1px rgba(255,255,255,0.18);
+  }
+  .tray-clock {
+    text-align: right;
+    line-height: 1.2;
+    font-variant-numeric: tabular-nums;
+    font-size: 11px;
+  }
+
+  /* Native Windows 11 App Window Wrapper */
+  .win-frame {
+    position: absolute;
+    left: 210px;
+    top: 18px;
+    width: 1500px;
+    height: 924px;
+    background: #141414;
+    border: 1px solid rgba(255,255,255,0.14);
+    box-shadow: 0 28px 80px rgba(0,0,0,0.65), 0 0 0 1px rgba(0,0,0,0.45);
+    display: none;
+    flex-direction: column;
+    overflow: hidden;
+    z-index: 10;
+  }
+  .win-frame.light-chrome {
+    background: #ffffff;
+    border-color: rgba(0,0,0,0.16);
+  }
+  body.mode-app .win-frame { display: flex; }
+  body.mode-export .win-frame {
+    display: flex;
+    left: 160px;
+    top: 18px;
+    width: 1600px;
+    height: 924px;
+  }
+  body.mode-terminal .win-frame {
+    display: flex;
+    left: 160px;
+    top: 22px;
+    width: 1600px;
+    height: 916px;
+    background: #0c0e12;
+  }
+
+  .win-titlebar {
+    height: 36px;
+    flex: 0 0 36px;
+    display: flex;
+    align-items: center;
+    padding: 0 0 0 12px;
+    background: #18181b;
+    border-bottom: 1px solid rgba(255,255,255,0.08);
+    color: #e4e4e7;
+    font-size: 12px;
+  }
+  .win-frame.light-chrome .win-titlebar {
+    background: #f5f5f2;
+    border-bottom: 1px solid #dcdcd6;
+    color: #18181b;
+  }
+  .win-title-left { display: flex; align-items: center; gap: 9px; font-weight: 500; }
+  .win-title-left img { width: 16px; height: 16px; display: block; }
+  .win-url-pill {
+    margin-left: 18px;
+    padding: 3px 12px;
+    background: rgba(128,128,128,0.12);
+    border: 1px solid rgba(128,128,128,0.2);
+    font-family: "Cascadia Mono", Consolas, monospace;
+    font-size: 11px;
+    color: inherit;
+    opacity: 0.78;
+    max-width: 780px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .win-controls { margin-left: auto; display: flex; height: 36px; }
+  .win-ctrl {
+    width: 46px;
+    height: 36px;
+    display: grid;
+    place-items: center;
+    font-size: 11px;
+    opacity: 0.75;
+  }
+  .win-body {
+    position: relative;
+    flex: 1;
+    overflow: hidden;
+    background: transparent;
+  }
+  #appFrame {
+    width: 1200px;
+    height: 710.4px;
+    border: 0;
+    transform: scale(1.25);
+    transform-origin: 0 0;
+    display: block;
+    background: transparent;
+  }
+  body.mode-export #appFrame {
+    width: 1333.33px;
+    height: 740px;
+    transform: scale(1.2);
+  }
+
+  /* QQ Desktop Window + Real Toast Stage (mode-desktop) */
+  #qqWindow {
+    position: absolute;
+    left: 175px;
+    top: 66px;
+    width: 1140px;
+    height: 760px;
+    background: #1a1b1f;
+    border: 1px solid rgba(255,255,255,0.12);
+    box-shadow: 0 30px 90px rgba(0,0,0,0.62);
+    border-radius: 8px;
+    display: none;
+    grid-template-columns: 64px 256px 1fr;
+    overflow: hidden;
+    z-index: 8;
+  }
+  body.mode-desktop #qqWindow { display: grid; }
+  .qq-rail {
+    background: #131418;
+    border-right: 1px solid rgba(255,255,255,0.06);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 18px 0;
+    gap: 20px;
+  }
+  .qq-me {
+    width: 36px; height: 36px; border-radius: 50%;
+    background: linear-gradient(135deg, #2563eb, #1d4ed8);
+    display: grid; place-items: center; font-weight: 700; font-size: 14px; color: #fff;
+    border: 2px solid rgba(255,255,255,0.2);
+  }
+  .qq-rail-dot {
+    width: 24px; height: 24px; border-radius: 6px;
+    background: rgba(255,255,255,0.08);
+    display: grid; place-items: center; color: #9ca3af; font-size: 12px;
+  }
+  .qq-rail-dot.on { background: rgba(0,153,255,0.2); color: #38bdf8; }
+  .qq-list {
+    background: #18191d;
+    border-right: 1px solid rgba(255,255,255,0.06);
+    display: flex;
+    flex-direction: column;
+  }
+  .qq-search {
+    padding: 14px 12px;
+    border-bottom: 1px solid rgba(255,255,255,0.06);
+  }
+  .qq-search-box {
+    height: 30px;
+    border-radius: 5px;
+    background: rgba(255,255,255,0.06);
+    padding: 0 10px;
+    display: flex;
+    align-items: center;
+    font-size: 12px;
+    color: rgba(255,255,255,0.42);
+  }
+  .qq-item {
+    display: flex; align-items: center; gap: 10px;
+    padding: 12px 12px;
+  }
+  .qq-item.active { background: rgba(0,153,255,0.14); }
+  .qq-av {
+    width: 38px; height: 38px; border-radius: 50%; flex: 0 0 38px;
+    display: grid; place-items: center; font-weight: 700; font-size: 14px; color: #fff;
+  }
+  .qq-imeta { min-width: 0; flex: 1; }
+  .qq-iname { font-size: 13px; font-weight: 600; color: #f3f4f6; display: flex; justify-content: space-between; }
+  .qq-iname span:last-child { font-size: 11px; font-weight: 400; color: rgba(255,255,255,0.38); }
+  .qq-iprev { font-size: 12px; color: rgba(255,255,255,0.5); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+  .qq-chat {
+    display: flex;
+    flex-direction: column;
+    background: #1e2025;
+  }
+  .qq-chat-head {
+    height: 54px;
+    border-bottom: 1px solid rgba(255,255,255,0.06);
+    padding: 0 20px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 15px;
+    font-weight: 600;
+  }
+  .qq-chat-body {
+    flex: 1;
+    padding: 20px 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    overflow: hidden;
+  }
+  .qq-msg { display: flex; gap: 10px; align-items: flex-start; transition: opacity 260ms ease, transform 260ms ease; }
+  .qq-msg.self { flex-direction: row-reverse; }
+  .qq-msg-av { width: 34px; height: 34px; border-radius: 50%; flex: 0 0 34px; display: grid; place-items: center; font-size: 13px; font-weight: 700; color: #fff; }
+  .qq-msg-col { max-width: 540px; display: flex; flex-direction: column; gap: 4px; }
+  .qq-msg.self .qq-msg-col { align-items: flex-end; }
+  .qq-msg-name { font-size: 11px; color: rgba(255,255,255,0.48); }
+  .qq-bubble {
+    padding: 10px 14px;
+    border-radius: 8px;
+    background: #2b2d34;
+    color: #f4f4f5;
+    font-size: 14px;
+    line-height: 1.55;
+  }
+  .qq-msg.self .qq-bubble { background: #0099ff; color: #fff; }
+  .qq-tip {
+    align-self: center;
+    font-size: 12px;
+    color: rgba(255,255,255,0.48);
+    background: rgba(255,255,255,0.05);
+    padding: 4px 12px;
+    border-radius: 4px;
+    display: none;
+  }
+  .qq-tip.show { display: block; animation: fadeIn 220ms ease-out; }
+  @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+  .qq-composer {
+    height: 118px;
+    border-top: 1px solid rgba(255,255,255,0.06);
+    padding: 12px 20px;
+    font-size: 13px;
+    color: rgba(255,255,255,0.3);
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+  .qq-send-btn {
+    align-self: flex-end;
+    padding: 5px 18px;
+    border-radius: 5px;
+    background: rgba(255,255,255,0.08);
+    color: rgba(255,255,255,0.45);
+    font-size: 12px;
+  }
+
+  /* Real QQ-safe-anti-recall ?window=toast iframe */
+  #toastContainer {
+    position: absolute;
+    right: 22px;
+    bottom: 62px;
+    width: 432px;
+    height: 468px;
+    z-index: 35;
+    opacity: 0;
+    transform: translateY(24px);
+    pointer-events: none;
+    transition: opacity 240ms ease, transform 320ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  body.mode-desktop #toastContainer.visible {
+    opacity: 1;
+    transform: translateY(0);
+    pointer-events: auto;
+  }
+  #toastFrame {
+    width: 360px;
+    height: 390px;
+    border: 0;
+    background: transparent;
+    transform: scale(1.2);
+    transform-origin: bottom right;
+    position: absolute;
+    right: 0;
+    bottom: 0;
+  }
+
+  /* Real Terminal Stage (mode-terminal) */
+  #termBody {
+    display: none;
+    flex: 1;
+    background: #0c0e12;
+    padding: 28px 34px;
+    font-family: "Cascadia Mono", Consolas, monospace;
+    font-size: 18px;
+    line-height: 1.65;
+    color: #e4e4e7;
+    white-space: pre-wrap;
+    overflow: hidden;
+  }
+  body.mode-terminal #appFrame { display: none; }
+  body.mode-terminal #termBody { display: block; }
+  .t-prompt { color: #f04438; font-weight: 700; }
+  .t-cmd { color: #ffffff; font-weight: 600; }
+  .t-muted { color: #71717a; }
+  .t-ok { color: #22c55e; font-weight: 700; }
+  .t-val { color: #38bdf8; }
+  .t-cursor {
+    display: inline-block;
+    width: 10px;
+    height: 20px;
+    background: #f04438;
+    vertical-align: -3px;
+    animation: blink 1s steps(1) infinite;
+  }
+  @keyframes blink { 0%, 50% { opacity: 1; } 51%, 100% { opacity: 0; } }
+
+  /* Full-Screen Swiss Intro / Endcard Overlay */
+  #fullCard {
+    position: absolute;
+    inset: 0;
+    z-index: 50;
+    display: none;
+    flex-direction: column;
+    justify-content: center;
+    padding: 0 160px;
+    background:
+      linear-gradient(to right, rgba(255,255,255,0.035) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(255,255,255,0.035) 1px, transparent 1px),
+      #0c0d10;
+    background-size: 48px 48px, 48px 48px, 100% 100%;
+  }
+  body.mode-card #fullCard { display: flex; }
+  .card-eyebrow {
+    font-family: "Cascadia Mono", Consolas, monospace;
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: 0.22em;
+    color: #f04438;
+    text-transform: uppercase;
+  }
+  .card-title {
+    margin-top: 22px;
+    font-size: 66px;
+    font-weight: 800;
+    line-height: 1.15;
+    letter-spacing: -0.03em;
+    color: #f7f7f2;
+  }
+  .card-sub {
+    margin-top: 24px;
+    font-size: 24px;
+    line-height: 1.6;
+    color: #a1a1aa;
+    max-width: 980px;
+  }
+  .card-rule {
+    margin-top: 38px;
+    width: 96px;
+    height: 4px;
+    background: #f04438;
+  }
+  .card-specs {
+    margin-top: 34px;
+    display: flex;
+    gap: 28px;
+    font-family: "Cascadia Mono", Consolas, monospace;
+    font-size: 16px;
+    color: #d4d4d8;
+  }
+  .card-spec {
+    border: 1px solid rgba(255,255,255,0.16);
+    background: rgba(255,255,255,0.03);
+    padding: 10px 18px;
+  }
+
+  /* Swiss Editorial Caption Strip (cleanly below app window, above taskbar) */
+  #captionBar {
+    position: absolute;
+    left: 210px;
+    right: 210px;
+    bottom: 58px;
+    height: 68px;
+    z-index: 45;
+    display: none;
+    align-items: center;
+    gap: 18px;
+    padding: 0 22px;
+    background: rgba(14, 15, 19, 0.92);
+    border: 1px solid rgba(255,255,255,0.12);
+    border-left: 4px solid #f04438;
+    box-shadow: 0 12px 32px rgba(0,0,0,0.45);
+  }
+  body.has-caption #captionBar { display: flex; }
+  body.mode-export #captionBar, body.mode-terminal #captionBar {
+    left: 160px;
+    right: 160px;
+  }
+  body.mode-desktop #captionBar {
+    left: 175px;
+    right: auto;
+    width: 820px;
+    bottom: 62px;
+  }
+  .cap-idx {
+    font-family: "Cascadia Mono", Consolas, monospace;
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: 0.14em;
+    color: #f04438;
+    white-space: nowrap;
+  }
+  .cap-sep { width: 1px; height: 24px; background: rgba(255,255,255,0.16); }
+  .cap-title {
+    font-size: 20px;
+    font-weight: 700;
+    color: #ffffff;
+    white-space: nowrap;
+  }
+  .cap-sub {
+    font-size: 15px;
+    color: #b4b4bc;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* Crisp Native Cursor Overlay + Click Ripple */
+  #cursor {
+    position: absolute;
+    left: -100px;
+    top: -100px;
+    width: 28px;
+    height: 28px;
+    z-index: 999999;
+    pointer-events: none;
+    transform: translate(-2px, -2px);
+    filter: drop-shadow(0 2px 4px rgba(0,0,0,0.45));
+    display: none;
+  }
+  #cursor.show { display: block; }
+  .ripple {
+    position: absolute;
+    width: 28px;
+    height: 28px;
+    border: 2px solid #f04438;
+    pointer-events: none;
+    z-index: 999998;
+    transform: translate(-50%, -50%) scale(0.3);
+    opacity: 0.95;
+    animation: rippleOut 280ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  }
+  @keyframes rippleOut {
+    to { transform: translate(-50%, -50%) scale(1.65); opacity: 0; }
+  }
+</style>
+</head>
+<body class="mode-app">
+<div id="stage">
+  <div class="desktop-icons">
+    <div class="d-icon">
+      <div class="d-icon-box">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#93c5fd" stroke-width="1.8"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
+      </div>
+      <span>此电脑</span>
+    </div>
+    <div class="d-icon">
+      <div class="d-icon-box">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="#38bdf8"><circle cx="12" cy="10" r="6"/><path d="M5 19c1.5-3 4-4.5 7-4.5s5.5 1.5 7 4.5" fill="#e0f2fe"/></svg>
+      </div>
+      <span>QQ.原版</span>
+    </div>
+    <div class="d-icon">
+      <div class="d-icon-box qq-safe-anti-recall">
+        <img src="/__icon.svg" width="28" height="28" alt="" />
+        <span class="lnk-arrow">↗</span>
+      </div>
+      <span>QQ-safe-anti-recall</span>
+    </div>
+  </div>
+
+  <div id="qqWindow">
+    <div class="qq-rail">
+      <div class="qq-me">我</div>
+      <div class="qq-rail-dot on">💬</div>
+      <div class="qq-rail-dot">👥</div>
+      <div class="qq-rail-dot">📁</div>
+    </div>
+    <div class="qq-list">
+      <div class="qq-search"><div class="qq-search-box">搜索</div></div>
+      <div class="qq-item active">
+        <div class="qq-av" style="background:#d97706">摸</div>
+        <div class="qq-imeta">
+          <div class="qq-iname"><span>摸鱼俱乐部</span><span>20:32</span></div>
+          <div class="qq-iprev" id="qqListPrev">陈晓: 下午的评审会改到三点半...</div>
+        </div>
+      </div>
+      <div class="qq-item">
+        <div class="qq-av" style="background:#059669">林</div>
+        <div class="qq-imeta">
+          <div class="qq-iname"><span>林悦</span><span>19:54</span></div>
+          <div class="qq-iprev">[图片]</div>
+        </div>
+      </div>
+      <div class="qq-item">
+        <div class="qq-av" style="background:#2563eb">评</div>
+        <div class="qq-imeta">
+          <div class="qq-iname"><span>产品需求评审</span><span>18:10</span></div>
+          <div class="qq-iprev">周明远: 已重新上传修正预算表</div>
+        </div>
+      </div>
+      <div class="qq-item">
+        <div class="qq-av" style="background:#7c3aed">爸</div>
+        <div class="qq-imeta">
+          <div class="qq-iname"><span>爸爸</span><span>昨天</span></div>
+          <div class="qq-iprev">对方撤回了一条消息</div>
+        </div>
+      </div>
+    </div>
+    <div class="qq-chat">
+      <div class="qq-chat-head">
+        <span>摸鱼俱乐部 (28)</span>
+        <span style="font-size:12px;color:rgba(255,255,255,0.4);font-weight:400">QQ 9.9.36</span>
+      </div>
+      <div class="qq-chat-body">
+        <div class="qq-msg">
+          <div class="qq-msg-av" style="background:#7c3aed">苏</div>
+          <div class="qq-msg-col">
+            <div class="qq-msg-name">苏晚 20:30</div>
+            <div class="qq-bubble">下周评审会还是两点半吗？</div>
+          </div>
+        </div>
+        <div class="qq-msg self">
+          <div class="qq-msg-av" style="background:#2563eb">我</div>
+          <div class="qq-msg-col">
+            <div class="qq-msg-name">20:31</div>
+            <div class="qq-bubble">我这边按两点半准备着，有变动喊一声</div>
+          </div>
+        </div>
+        <div class="qq-msg" id="qqTargetMsg" style="opacity:0; transform:translateY(8px)">
+          <div class="qq-msg-av" style="background:#e11d48">陈</div>
+          <div class="qq-msg-col">
+            <div class="qq-msg-name">陈晓 20:32</div>
+            <div class="qq-bubble">下午的评审会改到三点半，会议室换成 5 楼东侧的那间，记得带上投影转接头</div>
+          </div>
+        </div>
+        <div class="qq-tip" id="qqRecallTip">"陈晓" 撤回了一条消息</div>
+      </div>
+      <div class="qq-composer">
+        <span>按 Enter 发送消息</span>
+        <div class="qq-send-btn">发送</div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toastContainer">
+    <iframe id="toastFrame" allowtransparency="true" style="color-scheme: dark; background: transparent;" src="about:blank"></iframe>
+  </div>
+
+  <div class="win-frame" id="winFrame">
+    <div class="win-titlebar">
+      <div class="win-title-left">
+        <img src="/__icon.png" alt="" />
+        <span id="winTitle">QQ-safe-anti-recall · 撤回消息留痕</span>
+        <span class="win-url-pill" id="winUrlPill" style="display:none"></span>
+      </div>
+      <div class="win-controls">
+        <div class="win-ctrl">─</div>
+        <div class="win-ctrl">□</div>
+        <div class="win-ctrl">✕</div>
+      </div>
+    </div>
+    <div class="win-body">
+      <iframe id="appFrame" src="about:blank"></iframe>
+      <div id="termBody"></div>
+    </div>
+  </div>
+</div>
+
+<div id="fullCard">
+  <div style="display:flex;align-items:center;gap:20px;margin-bottom:18px" id="cardBrandRow">
+    <span style="display:inline-flex;width:54px;height:54px;background:#f04438;align-items:center;justify-content:center">
+      <img src="/__icon.svg" width="38" height="38" alt="" />
+    </span>
+    <span class="card-eyebrow" id="cardEyebrow">QQ-SAFE-ANTI-RECALL · v0.1.0 · WINDOWS X64</span>
+  </div>
+  <div class="card-title" id="cardTitle">消息被撤回？<br/>本机留痕，一键回看。</div>
+  <div class="card-sub" id="cardSub">常驻 Windows 托盘的 QQ 撤回消息留痕工具 · 只读快照解密，不触碰 QQ 本体</div>
+  <div class="card-rule"></div>
+  <div class="card-specs" id="cardSpecs">
+    <div class="card-spec">不修改 QQ 文件</div>
+    <div class="card-spec">不注入 / 不 Hook</div>
+    <div class="card-spec">零网络请求</div>
+    <div class="card-spec">MIT License</div>
+  </div>
+</div>
+
+<div id="captionBar">
+  <span class="cap-idx" id="capIdx">01</span>
+  <span class="cap-sep"></span>
+  <span class="cap-title" id="capTitle">实时撤回提醒</span>
+  <span class="cap-sub" id="capSub">悬停暂停倒计时 · 点击卡片直达原文</span>
+</div>
+
+<div class="taskbar">
+  <div class="tb-left">
+    <span style="width:7px;height:7px;background:#22c55e;display:inline-block"></span>
+    <span>本机只读 · 监控中</span>
+  </div>
+  <div class="tb-center">
+    <div class="tb-btn">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="#38bdf8"><rect x="2" y="2" width="9" height="9"/><rect x="13" y="2" width="9" height="9"/><rect x="2" y="13" width="9" height="9"/><rect x="13" y="13" width="9" height="9"/></svg>
+    </div>
+    <div class="tb-btn qq-active">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="#38bdf8"><circle cx="12" cy="10" r="6"/><path d="M5 19c1.5-3 4-4.5 7-4.5s5.5 1.5 7 4.5" fill="#e0f2fe"/></svg>
+    </div>
+    <div class="tb-btn active">
+      <img src="/__icon.svg" width="18" height="18" alt="" />
+    </div>
+  </div>
+  <div class="tb-tray">
+    <span>^</span>
+    <div class="tray-pill">
+      <span class="tray-qq-safe-anti-recall"><img src="/__icon.svg" width="13" height="13" alt="" /></span>
+      <span>中</span>
+      <span>🔊</span>
+    </div>
+    <div class="tray-clock">
+      <div>20:32</div>
+      <div style="opacity:0.75">2026/12/4</div>
+    </div>
+  </div>
+</div>
+
+<svg id="cursor" viewBox="0 0 28 28">
+  <path d="M4 2 L4 22 L9.5 17 L13.5 25 L16.2 23.6 L12.2 15.6 L19 15.6 Z" fill="#ffffff" stroke="#111111" stroke-width="1.6" stroke-linejoin="round"/>
+</svg>
+
+<script>
+  window.__STAGE__ = {
+    setMode(mode, opts = {}) {
+      document.body.className = `mode-${mode}`;
+      if (opts.caption) this.setCaption(opts.caption.idx, opts.caption.title, opts.caption.sub);
+      const wf = document.getElementById('winFrame');
+      wf.classList.toggle('light-chrome', Boolean(opts.lightChrome));
+      const urlPill = document.getElementById('winUrlPill');
+      if (opts.urlPill) {
+        urlPill.style.display = 'inline-block';
+        urlPill.textContent = opts.urlPill;
+      } else {
+        urlPill.style.display = 'none';
+      }
+      if (opts.winTitle) {
+        document.getElementById('winTitle').textContent = opts.winTitle;
+      }
+      const st = document.getElementById('stage');
+      st.style.transform = opts.transform || 'none';
+      st.style.transformOrigin = opts.origin || 'center center';
+    },
+    setTransform(transform, origin = 'center center') {
+      const st = document.getElementById('stage');
+      st.style.transformOrigin = origin;
+      st.style.transform = transform;
+    },
+    setCaption(idx, title, sub) {
+      if (!idx) {
+        document.body.classList.remove('has-caption');
+        return;
+      }
+      document.body.classList.add('has-caption');
+      document.getElementById('capIdx').textContent = idx;
+      document.getElementById('capTitle').textContent = title;
+      document.getElementById('capSub').textContent = sub;
+    },
+    setCard({ eyebrow, titleHtml, sub, specs }) {
+      document.getElementById('cardEyebrow').textContent = eyebrow;
+      document.getElementById('cardTitle').innerHTML = titleHtml;
+      document.getElementById('cardSub').textContent = sub;
+      document.getElementById('cardSpecs').innerHTML = (specs || [])
+        .map(s => `<div class="card-spec">${s}</div>`)
+        .join('');
+    },
+    setCursor(x, y, visible = true) {
+      const c = document.getElementById('cursor');
+      c.classList.toggle('show', visible);
+      c.style.left = `${x}px`;
+      c.style.top = `${y}px`;
+    },
+    clickRipple(x, y) {
+      const r = document.createElement('div');
+      r.className = 'ripple';
+      r.style.left = `${x}px`;
+      r.style.top = `${y}px`;
+      document.body.appendChild(r);
+      setTimeout(() => r.remove(), 320);
+    },
+    showToast(show) {
+      document.getElementById('toastContainer').classList.toggle('visible', show);
+    },
+    setTerminalHtml(html) {
+      const el = document.getElementById('termBody');
+      el.innerHTML = html;
+      el.scrollTop = el.scrollHeight;
+    }
+  };
+</script>
+</body>
+</html>

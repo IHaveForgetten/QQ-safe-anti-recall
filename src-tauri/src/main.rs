@@ -2,5 +2,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
-    qqplus_lib::run()
+    qq_safe_anti_recall_lib::run()
 }

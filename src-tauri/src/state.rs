@@ -6,7 +6,7 @@ use std::sync::{
     Arc, Mutex,
 };
 
-use qqplus_core::{
+use qq_safe_anti_recall_core::{
     archive::Archive,
     error::CoreResult,
     model::{AppStatus, Settings},
@@ -39,16 +39,16 @@ pub struct AppState {
     /// Set when the user cancels a running key scan.
     pub scan_cancel: Arc<AtomicBool>,
     pub scanning: Arc<AtomicBool>,
-    /// Started silently from the login item: stay in the tray.
-    pub autostarted: bool,
+    /// Started silently (login item or QQ launcher): stay in the tray.
+    pub silent_start: bool,
     /// Kept for the process lifetime; dropping it would stop file logging.
     _log_guard: Mutex<tracing_appender::non_blocking::WorkerGuard>,
 }
 
 impl AppState {
-    pub fn new(paths: AppPaths, settings: Settings, autostarted: bool) -> CoreResult<(Self, Receiver<Event>)> {
+    pub fn new(paths: AppPaths, settings: Settings, silent_start: bool) -> CoreResult<(Self, Receiver<Event>)> {
         paths.ensure_dirs()?;
-        let guard = qqplus_core::monitor::init_logging(&paths.logs_dir())?;
+        let guard = qq_safe_anti_recall_core::monitor::init_logging(&paths.logs_dir())?;
         let (events_tx, events_rx) = channel();
         let monitor = Monitor::start(paths.clone(), settings.clone(), events_tx)?;
         let state = Self {
@@ -58,7 +58,7 @@ impl AppState {
             stats: Arc::new(Mutex::new(RuntimeStats::default())),
             scan_cancel: Arc::new(AtomicBool::new(false)),
             scanning: Arc::new(AtomicBool::new(false)),
-            autostarted,
+            silent_start,
             _log_guard: Mutex::new(guard),
         };
         Ok((state, events_rx))
@@ -102,7 +102,7 @@ impl AppState {
     pub fn start_bridge(&self, app: AppHandle<Wry>, rx: Receiver<Event>) {
         let settings = Arc::clone(&self.settings);
         let stats = Arc::clone(&self.stats);
-        let handle = std::thread::Builder::new().name("qqplus-events".into()).spawn(move || {
+        let handle = std::thread::Builder::new().name("qq-safe-anti-recall-events".into()).spawn(move || {
             for event in rx {
                 match event {
                     Event::Status(status) => {

@@ -1,7 +1,8 @@
 /** @type {import('tailwindcss').Config} */
 
-// Colours are HSL channels stored in CSS variables so light and dark themes
-// swap without recompiling, and `bg-primary/20` style opacity still works.
+// Swiss typographic system: one sans family, a strict type scale, square
+// corners, and a single high-contrast accent. Colours stay HSL channels in CSS
+// variables so light/dark swap without recompiling.
 const hsl = (variable) => `hsl(var(${variable}) / <alpha-value>)`;
 
 export default {
@@ -22,54 +23,58 @@ export default {
         accent: { DEFAULT: hsl("--accent"), foreground: hsl("--accent-foreground") },
         popover: { DEFAULT: hsl("--popover"), foreground: hsl("--popover-foreground") },
         card: { DEFAULT: hsl("--card"), foreground: hsl("--card-foreground") },
-        // Amber: reserved for revoked content, the one thing worth noticing.
         recall: { DEFAULT: hsl("--recall"), foreground: hsl("--recall-foreground") },
         success: { DEFAULT: hsl("--success"), foreground: "hsl(0 0% 100%)" },
         info: { DEFAULT: hsl("--info"), foreground: "hsl(0 0% 100%)" },
         warning: { DEFAULT: hsl("--warning"), foreground: "hsl(0 0% 100%)" },
       },
       borderRadius: {
-        lg: "var(--radius)",
-        md: "calc(var(--radius) - 2px)",
-        sm: "calc(var(--radius) - 4px)",
+        lg: "0px",
+        md: "0px",
+        sm: "0px",
+        xl: "0px",
+        "2xl": "0px",
+        full: "999px",
       },
       fontFamily: {
         sans: [
-          "Noto Sans",
+          "Inter",
+          '"Helvetica Neue"',
+          "Helvetica",
+          "Arial",
           '"Noto Sans SC"',
           '"Microsoft YaHei UI"',
-          '"Microsoft YaHei"',
           '"PingFang SC"',
           "system-ui",
-          "-apple-system",
-          '"Segoe UI"',
           "sans-serif",
         ],
         mono: ['"Cascadia Mono"', '"JetBrains Mono"', "Consolas", '"SFMono-Regular"', "monospace"],
       },
       fontSize: {
-        heading: ["20px", { lineHeight: "28px", letterSpacing: "-0.01em", fontWeight: "600" }],
-        subheading: ["15px", { lineHeight: "22px", fontWeight: "500" }],
-        body: ["14px", { lineHeight: "22px" }],
+        display: ["30px", { lineHeight: "34px", letterSpacing: "-0.035em", fontWeight: "700" }],
+        heading: ["20px", { lineHeight: "26px", letterSpacing: "-0.025em", fontWeight: "700" }],
+        subheading: ["15px", { lineHeight: "22px", letterSpacing: "-0.01em", fontWeight: "600" }],
+        body: ["13px", { lineHeight: "21px" }],
+        label: ["10px", { lineHeight: "14px", letterSpacing: "0.16em", fontWeight: "700" }],
       },
       keyframes: {
         "recall-in": {
-          from: { opacity: "0", transform: "translateY(8px) scale(0.985)" },
-          to: { opacity: "1", transform: "translateY(0) scale(1)" },
-        },
-        "toast-in": {
-          from: { opacity: "0", transform: "translateY(14px)" },
+          from: { opacity: "0", transform: "translateY(6px)" },
           to: { opacity: "1", transform: "translateY(0)" },
         },
-        "pulse-soft": {
-          "0%, 100%": { opacity: "1" },
-          "50%": { opacity: "0.45" },
+        "toast-in": {
+          from: { opacity: "0", transform: "translateY(8px)" },
+          to: { opacity: "1", transform: "translateY(0)" },
+        },
+        "dot-blink": {
+          "0%, 60%": { opacity: "1" },
+          "61%, 100%": { opacity: "0.25" },
         },
       },
       animation: {
-        "recall-in": "recall-in 320ms cubic-bezier(0.22, 1, 0.36, 1) both",
-        "toast-in": "toast-in 260ms cubic-bezier(0.22, 1, 0.36, 1) both",
-        "pulse-soft": "pulse-soft 2.2s ease-in-out infinite",
+        "recall-in": "recall-in 180ms ease-out both",
+        "toast-in": "toast-in 160ms ease-out both",
+        "pulse-soft": "dot-blink 2.4s steps(1, end) infinite",
       },
     },
   },

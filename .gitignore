@@ -5,6 +5,8 @@ node_modules/
 dist/
 dist-ssr/
 target/
+# The installer is kept outside target/ so `cargo clean` cannot delete it.
+QQ-safe-anti-recall-*-setup.exe
 *.local
 
 # logs

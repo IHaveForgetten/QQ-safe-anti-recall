@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import type { Backend } from "./api";
+import type { Backend, SessionProgress } from "./api";
 
 function subscribe<T>(name: string, callback: (payload: T) => void): () => void {
   let unlisten: UnlistenFn | null = null;
@@ -40,6 +40,26 @@ export function createTauriBackend(): Backend {
     focusRecall: (id) => invoke("focus_recall", { id }),
     dismissToast: () => invoke("dismiss_toast"),
     takeToast: () => invoke("take_toast"),
+    exportRecalls: (format, filter) => invoke("export_recalls", { format, filter }),
+    exportChat: (format, filter) => invoke("export_chat", { format, filter }),
+    openExportDir: () => invoke("open_export_dir"),
+    mediaData: (path) => invoke("media_data", { path }),
+    openMediaFile: (path) => invoke("open_media_file", { path }),
+    listSessions: async (onProgress) => {
+      // The shell emits progress while it walks the snapshot; stop listening as
+      // soon as the list is in, so a later refresh cannot leak a callback.
+      const stop = onProgress ? await listen<SessionProgress>("sessions:progress", (event) => onProgress(event.payload)) : null;
+      try {
+        return await invoke("list_sessions");
+      } finally {
+        stop?.();
+      }
+    },
+    setWindowIcon: (dark) => invoke("set_window_icon", { dark }),
+    launcherStatus: () => invoke("launcher_status"),
+    installLauncher: () => invoke("install_launcher"),
+    restoreLauncher: () => invoke("restore_launcher"),
+    launchQqNow: () => invoke("launch_qq_now"),
     onRecall: (callback) => subscribe("recall:new", callback),
     onToast: (callback) => subscribe("toast:show", callback),
     onFocusRecall: (callback) => subscribe("focus:recall", callback),

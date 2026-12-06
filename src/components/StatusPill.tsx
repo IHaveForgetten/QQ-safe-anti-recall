@@ -24,10 +24,10 @@ function describe(state: MonitorState, paused: boolean): { label: string; tone: 
 }
 
 const TONES: Record<Tone, string> = {
-  primary: "border-primary/25 bg-primary/10 text-primary hover:bg-primary/15",
-  muted: "border-border bg-secondary text-muted-foreground hover:bg-accent",
-  recall: "border-recall/30 bg-recall/10 text-recall hover:bg-recall/15",
-  destructive: "border-destructive/30 bg-destructive/10 text-destructive hover:bg-destructive/15",
+  primary: "border-primary bg-card text-primary hover:bg-accent",
+  muted: "border-border bg-card text-muted-foreground hover:bg-accent",
+  recall: "border-recall bg-card text-recall hover:bg-accent",
+  destructive: "border-destructive bg-card text-destructive hover:bg-accent",
 };
 
 /** Live monitoring state; click (or press Ctrl+P) to pause or resume. */
@@ -55,7 +55,7 @@ export function StatusPill() {
       disabled={!canToggle}
       title={status.message ?? undefined}
       className={cn(
-        "inline-flex h-8 cursor-pointer items-center gap-2 rounded-full border pl-3 pr-2 text-xs font-medium transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:pr-3",
+        "inline-flex h-8 w-full cursor-pointer items-center gap-2 border pl-3 pr-2 text-xs font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:pr-3",
         TONES[pill.tone],
       )}
     >
@@ -66,7 +66,7 @@ export function StatusPill() {
       )}
       {pill.label}
       {canToggle && (
-        <span className="-mr-0.5 flex h-5 w-5 items-center justify-center rounded-full transition-colors hover:bg-foreground/10">
+        <span className="-mr-0.5 flex h-5 w-5 items-center justify-center border border-border transition-colors hover:bg-foreground/10">
           {status.paused ? <Play className="h-3 w-3" /> : <Pause className="h-3 w-3" />}
         </span>
       )}

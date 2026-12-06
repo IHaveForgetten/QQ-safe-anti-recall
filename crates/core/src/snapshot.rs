@@ -62,6 +62,8 @@ pub struct SnapshotState {
     page_hashes: Vec<u64>,
     /// False until the snapshot is known to consist of whole SQLCipher pages.
     incremental: bool,
+    /// Bytes of the current WAL generation already mirrored in our copy.
+    wal_len: u64,
 }
 
 impl SnapshotState {
@@ -86,6 +88,15 @@ pub fn wal_path(db: &Path) -> PathBuf {
 
 pub fn shm_path(db: &Path) -> PathBuf {
     PathBuf::from(format!("{}-shm", db.display()))
+}
+
+/// Forget our copy and everything we knew about it, so the next refresh takes a
+/// clean full copy. Used when the snapshot turns out to be unreadable.
+pub fn invalidate(paths: &SnapshotPaths, state: &mut SnapshotState) {
+    *state = SnapshotState::default();
+    let _ = fs::remove_file(&paths.db);
+    let _ = fs::remove_file(wal_path(&paths.db));
+    let _ = fs::remove_file(shm_path(&paths.db));
 }
 
 /// Open a QQ-owned file strictly for reading.
@@ -326,15 +337,48 @@ fn sync_main_pages(
 
 fn copy_wal(src: &Path, dst: &Path) -> Result<u64, Retry> {
     let mut source = open_source_readonly(src)?;
-    let len = stamp(&source)?.len;
+    let before = stamp(&source)?;
+    let expected_salt = wal_salt(&mut source)?;
+    source.seek(SeekFrom::Start(0))?;
     let tmp = PathBuf::from(format!("{}.tmp", dst.display()));
     {
         let mut out = File::create(&tmp)?;
-        copy_exactly(&mut source, &mut out, len)?;
+        copy_exactly(&mut source, &mut out, before.len)?;
         out.sync_all()?;
     }
+    // QQ may checkpoint or restart its WAL while we copy. A destination made
+    // from two generations has a valid old header but invalid tail frames, so
+    // reject it before it can replace the last good snapshot.
+    if stamp(&source)? != before || wal_salt(&mut source)? != expected_salt {
+        let _ = fs::remove_file(&tmp);
+        return Err(Retry::Unstable);
+    }
     fs::rename(&tmp, dst)?;
-    Ok(len)
+    Ok(before.len)
+}
+
+/// WAL frames are append-only inside one salt generation. Copy just the tail
+/// instead of rewriting the whole (often tens of MB) file on every poll.
+fn append_wal(src: &Path, dst: &Path, from: u64, to: u64) -> Result<u64, Retry> {
+    let mut source = open_source_readonly(src)?;
+    let before = stamp(&source)?;
+    if before.len != to {
+        return Err(Retry::Unstable);
+    }
+    let expected_salt = wal_salt(&mut source)?;
+    source.seek(SeekFrom::Start(from))?;
+    let mut out = OpenOptions::new().append(true).open(dst)?;
+    copy_exactly(&mut source, &mut out, to - from)?;
+    out.sync_all()?;
+    drop(out);
+    if stamp(&source)? != before || wal_salt(&mut source)? != expected_salt {
+        // Do not leave a mixed-generation WAL behind. The next attempt will
+        // take the full-copy path because the destination no longer matches
+        // `SnapshotState::wal_len`.
+        let _ = OpenOptions::new().write(true).open(dst)?.set_len(from);
+        return Err(Retry::Unstable);
+    }
+    Ok(to)
 }
 
 fn try_refresh(
@@ -367,27 +411,58 @@ fn try_refresh(
         || !dst.db.exists()
         || !state.incremental
         || state.page_hashes.is_empty();
+    // QQ only rewrites the main file on a checkpoint. Between checkpoints the
+    // stamp is unchanged, so the whole page scan (reading hundreds of MB) can
+    // be skipped: only the WAL grew.
+    // Our copy must still be exactly the payload we fingerprinted; a truncated
+    // or replaced file means those fingerprints no longer describe it.
+    let dst_intact = fs::metadata(&dst.db)
+        .map(|m| m.len() == db_stamp.len.saturating_sub(NT_HEADER_SIZE))
+        .unwrap_or(false);
+    let main_unchanged = !need_full && dst_intact && state.db_stamp == Some(db_stamp) && state.wal_salt == src_salt;
     if need_full {
         full_copy_main(&src.db, &dst.db, state)?;
         report.full_copy = true;
-    } else {
+    } else if !main_unchanged {
         sync_main_pages(&src.db, &dst.db, state, report)?;
     }
 
-    // The WAL always belongs to the current generation; replace it every time.
-    let _ = fs::remove_file(wal_path(&dst.db));
+    let dst_wal = wal_path(&dst.db);
     match src_salt {
         Some(expected) => {
-            report.wal_bytes = copy_wal(&src_wal, &wal_path(&dst.db))?;
-            let mut copied = open_source_readonly(&wal_path(&dst.db))?;
+            // The generation may have restarted while the main file was being
+            // copied. Never append a new generation to an old destination.
+            let mut source_wal = open_source_readonly(&src_wal)?;
+            if wal_salt(&mut source_wal)? != Some(expected) {
+                return Err(Retry::Unstable);
+            }
+            drop(source_wal);
+            let src_len = path_stamp(&src_wal)?.len;
+            let dst_len = fs::metadata(&dst_wal).map(|m| m.len()).unwrap_or(0);
+            let can_append = !force_full
+                && state.wal_salt == Some(expected)
+                && state.wal_len > 0
+                && dst_len == state.wal_len
+                && src_len >= state.wal_len;
+            if can_append && src_len > state.wal_len {
+                report.wal_bytes = append_wal(&src_wal, &dst_wal, state.wal_len, src_len)?;
+            } else if can_append {
+                report.wal_bytes = src_len;
+            } else {
+                let _ = fs::remove_file(&dst_wal);
+                report.wal_bytes = copy_wal(&src_wal, &dst_wal)?;
+            }
+            let mut copied = open_source_readonly(&dst_wal)?;
             if wal_salt(&mut copied)? != Some(expected) {
                 // The WAL was restarted while it was being copied.
                 return Err(Retry::Unstable);
             }
+            state.wal_len = report.wal_bytes;
         }
         None => {
-            let _ = fs::remove_file(wal_path(&dst.db));
+            let _ = fs::remove_file(&dst_wal);
             report.wal_bytes = 0;
+            state.wal_len = 0;
         }
     }
     // Always rebuilt from the WAL by SQLite; never trust a stale one.
@@ -547,6 +622,27 @@ mod tests {
         assert!(!r.full_copy);
         assert_eq!(r.partial_pages, 1);
         assert_eq!(digest(&fx.dst.db), changed);
+    }
+
+    #[test]
+    fn a_rewound_wal_falls_back_to_a_full_copy() {
+        let payload = vec![7u8; PAGE_SIZE];
+        let fx = build(&payload, Some(&wal_with_salt(3, 64)));
+        let mut state = SnapshotState::default();
+        refresh(&fx.src, &fx.dst, false, &mut state).unwrap();
+
+        let grown = wal_with_salt(3, 200);
+        fs::write(wal_path(&fx.src.db), &grown).unwrap();
+        let r = refresh(&fx.src, &fx.dst, false, &mut state).unwrap();
+        assert_eq!(r.wal_bytes, grown.len() as u64);
+        assert_eq!(digest(&fx.dst.wal()), grown, "the appended tail must be exact");
+
+        // Same salt but a shorter WAL: appending would corrupt the copy.
+        let shorter = wal_with_salt(3, 20);
+        fs::write(wal_path(&fx.src.db), &shorter).unwrap();
+        let r = refresh(&fx.src, &fx.dst, false, &mut state).unwrap();
+        assert_eq!(r.wal_bytes, shorter.len() as u64);
+        assert_eq!(digest(&fx.dst.wal()), shorter);
     }
 
     #[test]

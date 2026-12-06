@@ -4,6 +4,14 @@
 
 use serde::{Deserialize, Serialize};
 
+/// The key a conversation is stored under in [`Settings::record_sessions`].
+pub fn session_key(kind: SessionKind, session_id: &str) -> String {
+    match kind {
+        SessionKind::Group => format!("g:{session_id}"),
+        SessionKind::Private => format!("p:{session_id}"),
+    }
+}
+
 pub fn mask_id(id: &str) -> String {
     let n = id.chars().count();
     if n <= 3 {
@@ -51,10 +59,16 @@ pub enum RecalledContent {
     },
     Video {
         file_name: Option<String>,
+        /// Durable copy inside our own `media/` folder. Archives written before
+        /// this field existed simply deserialize as `None`.
+        #[serde(default)]
+        local_path: Option<String>,
     },
     File {
         file_name: Option<String>,
         size: Option<i64>,
+        #[serde(default)]
+        local_path: Option<String>,
     },
     Sticker {
         label: Option<String>,
@@ -65,6 +79,65 @@ pub enum RecalledContent {
     NotArchived {
         tip_text: Option<String>,
     },
+}
+
+/// Which message kinds are archived and may become a revoke record.
+/// All on by default so an existing installation keeps its behaviour.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct RecordTypes {
+    pub text: bool,
+    pub image: bool,
+    pub video: bool,
+    pub pptx: bool,
+    pub markdown: bool,
+    pub other_file: bool,
+    pub sticker: bool,
+    pub voice: bool,
+    pub other: bool,
+}
+
+impl Default for RecordTypes {
+    fn default() -> Self {
+        Self {
+            text: true,
+            image: true,
+            video: true,
+            pptx: true,
+            markdown: true,
+            other_file: true,
+            sticker: true,
+            voice: true,
+            other: true,
+        }
+    }
+}
+
+impl RecordTypes {
+    pub fn allows(&self, content: &RecalledContent) -> bool {
+        match content {
+            RecalledContent::Text { .. } => self.text,
+            RecalledContent::Image { .. } => self.image,
+            RecalledContent::Video { .. } => self.video,
+            RecalledContent::File { file_name, .. } => match file_extension(file_name.as_deref()).as_str() {
+                "ppt" | "pptx" | "pptm" | "pps" | "ppsx" | "pot" | "potx" => self.pptx,
+                "md" | "markdown" | "mdown" | "mkd" => self.markdown,
+                _ => self.other_file,
+            },
+            RecalledContent::Sticker { .. } => self.sticker,
+            RecalledContent::Other { label } => {
+                if label.contains("语音") { self.voice } else { self.other }
+            }
+            RecalledContent::NotArchived { .. } => self.other,
+        }
+    }
+}
+
+/// Lower-case extension without the dot; empty when the name has none.
+pub fn file_extension(name: Option<&str>) -> String {
+    name.and_then(|n| n.rsplit_once('.'))
+        .map(|(_, ext)| ext.trim().to_ascii_lowercase())
+        .unwrap_or_default()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -165,7 +238,16 @@ pub struct Settings {
     pub autostart: bool,
     pub minimize_to_tray: bool,
     pub auto_start_monitor: bool,
+    /// Close QQ-safe-anti-recall when QQ exits. Always on in launcher mode (`--launch-qq`),
+    /// optional for a normal launch.
+    pub exit_with_qq: bool,
+    /// Per-type switches: a disabled kind is neither archived nor recorded.
+    pub record_types: RecordTypes,
     pub enabled_accounts: Vec<String>,
+    /// Conversations to record, as `g:<group>` / `p:<qq>`. `None` records every
+    /// conversation — what an install that never opened the picker keeps doing;
+    /// `Some(list)` records only the listed ones, and `Some([])` records nothing.
+    pub record_sessions: Option<Vec<String>>,
     /// Optional override of the `Tencent Files` folder (it is normally under Documents).
     pub tencent_files_dir: Option<String>,
 }
@@ -184,7 +266,10 @@ impl Default for Settings {
             autostart: false,
             minimize_to_tray: true,
             auto_start_monitor: true,
+            exit_with_qq: false,
+            record_types: RecordTypes::default(),
             enabled_accounts: Vec::new(),
+            record_sessions: None,
             tencent_files_dir: None,
         }
     }
@@ -193,6 +278,16 @@ impl Default for Settings {
 impl Settings {
     pub const DEFAULT_POLL_MS: u64 = 2000;
     pub const DEFAULT_RETAIN_DAYS: u32 = 30;
+
+    /// Whether this conversation may be archived and recorded at all. `None`
+    /// means "every conversation"; an explicit list records only what it names,
+    /// and rows without a session (QQ's own system rows) never match one.
+    pub fn records_session(&self, kind: SessionKind, session_id: &str) -> bool {
+        match &self.record_sessions {
+            None => true,
+            Some(list) => !session_id.is_empty() && list.iter().any(|s| s == &session_key(kind, session_id)),
+        }
+    }
 
     pub fn normalized(mut self) -> Self {
         if self.poll_interval_ms == 0 {
@@ -239,6 +334,25 @@ mod tests {
         assert_eq!(mask_id("123456789"), "123******");
         assert_eq!(mask_id("u_abc"), "u_a**");
         assert_eq!(mask_id("ab"), "**");
+    }
+
+    #[test]
+    fn record_sessions_default_to_everything_and_narrow_to_a_list() {
+        let all = Settings::default();
+        assert!(all.record_sessions.is_none());
+        assert!(all.records_session(SessionKind::Group, "1"));
+        assert!(all.records_session(SessionKind::Private, "2"));
+
+        let one = Settings { record_sessions: Some(vec![session_key(SessionKind::Group, "1")]), ..Settings::default() };
+        assert!(one.records_session(SessionKind::Group, "1"));
+        assert!(!one.records_session(SessionKind::Group, "2"));
+        assert!(!one.records_session(SessionKind::Private, "1"), "the kind is part of the key");
+        assert!(!one.records_session(SessionKind::Group, ""), "system rows without a session never match");
+
+        let none = Settings { record_sessions: Some(Vec::new()), ..Settings::default() };
+        assert!(!none.records_session(SessionKind::Group, "1"));
+        assert_eq!(session_key(SessionKind::Group, "42"), "g:42");
+        assert_eq!(session_key(SessionKind::Private, "42"), "p:42");
     }
 
     #[test]

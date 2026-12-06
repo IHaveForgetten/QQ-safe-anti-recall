@@ -7,26 +7,27 @@
 //! never message text, names or account numbers.
 //!
 //! Usage:
-//!   cargo run -p qqplus-core --example probe -- [--rows N] [--show N]
+//!   cargo run -p qq-safe-anti-recall-core --example probe -- [--rows N] [--show N]
 //!
 //!   --rows N   how many newest rows to read per table (default 400)
 //!   --show N   how many of them to print (default 25)
 //!   --layout   instead, report indexes and how row ids relate to time
 
 use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
 
-use qqplus_core::archive::{Archive, ArchivedMessage, RecallFilter};
-use qqplus_core::cipher;
-use qqplus_core::model::{mask_id, RecalledContent, SessionKind};
-use qqplus_core::parser::{self, ParsedMessage, Segment};
-use qqplus_core::paths::AppPaths;
-use qqplus_core::poll::now_secs;
-use qqplus_core::proto;
-use qqplus_core::revoke;
-use qqplus_core::schema;
-use qqplus_core::setup;
-use qqplus_core::snapshot::{self, NtDbPaths, SnapshotPaths, SnapshotState};
-use qqplus_core::{config, recall};
+use qq_safe_anti_recall_core::archive::{Archive, ArchivedMessage, RecallFilter};
+use qq_safe_anti_recall_core::cipher;
+use qq_safe_anti_recall_core::model::{mask_id, RecalledContent, SessionKind};
+use qq_safe_anti_recall_core::parser::{self, ParsedMessage, Segment};
+use qq_safe_anti_recall_core::paths::AppPaths;
+use qq_safe_anti_recall_core::poll::now_secs;
+use qq_safe_anti_recall_core::proto;
+use qq_safe_anti_recall_core::revoke;
+use qq_safe_anti_recall_core::schema;
+use qq_safe_anti_recall_core::setup;
+use qq_safe_anti_recall_core::snapshot::{self, NtDbPaths, SnapshotPaths, SnapshotState};
+use qq_safe_anti_recall_core::{config, recall};
 
 fn arg(args: &[String], name: &str, default: usize) -> usize {
     args.iter()
@@ -107,6 +108,21 @@ fn report_archive(archive: &Archive, show_n: usize, now: i64) {
         Ok((messages, recalls)) => println!("归档库：消息 {messages} 条，撤回记录 {recalls} 条"),
         Err(e) => println!("归档库统计失败：{e}"),
     }
+
+    // End-to-end evidence that image bytes were copied and their paths stored.
+    let kept = |c: &RecalledContent| matches!(c, RecalledContent::Image { local_path: Some(p), .. } if !p.is_empty());
+    let archived = archive.recent_messages(5_000).unwrap_or_default();
+    let images = archived.iter().filter(|m| matches!(m.content, RecalledContent::Image { .. })).count();
+    println!(
+        "归档图片：{images} 条，其中 {} 条已保全原图",
+        archived.iter().filter(|m| kept(&m.content)).count()
+    );
+    let events = archive.list_recalls(&RecallFilter { limit: 5_000, ..Default::default() }).unwrap_or_default();
+    let recall_images = events.iter().filter(|e| matches!(e.content, RecalledContent::Image { .. })).count();
+    println!(
+        "撤回记录里的图片：{recall_images} 条，其中 {} 条已保全原图",
+        events.iter().filter(|e| kept(&e.content)).count()
+    );
 
     let recent: Vec<ArchivedMessage> = archive.recent_messages(show_n).unwrap_or_default();
     println!("\n最近归档的 {} 条消息（不显示内容）：", recent.len());
@@ -324,6 +340,89 @@ fn segment_fields(seg: &proto::Message) -> String {
         }
     }
     parts.join(" ")
+}
+
+/// Look through the QQ picture cache (by month/Ori|Thumb) for a file name
+/// carried by a message. Returns relative labels and sizes, never contents.
+fn find_cache(pic: &Path, name: &str) -> Vec<(String, u64)> {
+    if name.is_empty() || !pic.is_dir() {
+        return Vec::new();
+    }
+    // The database stores an upper-case MD5, the cache uses lower-case.
+    let lower = name.to_ascii_lowercase();
+    let stem = lower.rsplit_once('.').map(|(s, _)| s).unwrap_or(&lower);
+    let mut out = Vec::new();
+    let Ok(months) = std::fs::read_dir(pic) else { return out };
+    for month in months.flatten() {
+        for sub in ["Ori", "Thumb"] {
+            let Ok(entries) = std::fs::read_dir(month.path().join(sub)) else { continue };
+            for entry in entries.flatten() {
+                let f = entry.file_name().to_string_lossy().into_owned();
+                let f_lower = f.to_ascii_lowercase();
+                if f_lower == lower || f_lower.starts_with(stem) {
+                    let len = entry.metadata().map(|m| m.len()).unwrap_or(0);
+                    out.push((format!("{sub}/{f}"), len));
+                    if out.len() >= 4 {
+                        return out;
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Can image messages be located on disk before QQ revokes them?
+fn report_media(conn: &rusqlite::Connection, table: &schema::TableInfo, account: &str, now: i64) {
+    let rows = rows_since(conn, table, now - 14 * 86400, 400);
+    let home = std::env::var("USERPROFILE").unwrap_or_default();
+    let pic = PathBuf::from(home)
+        .join("Documents")
+        .join("Tencent Files")
+        .join(account)
+        .join("nt_qq")
+        .join("nt_data")
+        .join("Pic");
+    println!("  表 {}：图片缓存根存在={}", table.name, pic.is_dir());
+    let (mut total, mut with_path, mut path_exists, mut matched, mut shown) = (0, 0, 0, 0, 0);
+    for row in &rows {
+        let m = parser::parse_row(account, table, row);
+        for seg in &m.segments {
+            let Segment::Image { file_name, local_path } = seg else { continue };
+            total += 1;
+            let name = file_name.as_deref().unwrap_or("");
+            let lp = local_path.as_deref();
+            if lp.is_some() {
+                with_path += 1;
+            }
+            if lp.map(Path::new).is_some_and(|p| p.is_file()) {
+                path_exists += 1;
+            }
+            let hits = find_cache(&pic, name);
+            if !hits.is_empty() {
+                matched += 1;
+            }
+            if shown < 6 {
+                let prefix: String = name.chars().take(8).collect();
+                let path_shape = lp
+                    .map(|p| format!("{}字符/{}", p.len(), if p.contains(':') { "绝对" } else { "相对" }))
+                    .unwrap_or_else(|| "无".into());
+                let hit_text = hits
+                    .iter()
+                    .map(|(label, len)| format!("{label}:{len}B"))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                println!(
+                    "    图片 #{}：文件名 {} 字符 / 前缀 {}，本地路径 {}，缓存命中 [{}]",
+                    shown + 1, name.len(), prefix, path_shape, hit_text
+                );
+                shown += 1;
+            }
+        }
+    }
+    println!(
+        "  最近两周图片段 {total} 个：有本地路径 {with_path}，路径文件仍存在 {path_exists}，缓存目录可匹配 {matched}"
+    );
 }
 
 /// Field structure of every row from the last few minutes, to see what the
@@ -769,6 +868,123 @@ fn report_replay(conn: &rusqlite::Connection, table: &schema::TableInfo, now: i6
     println!("表 {:<16}：模拟新游标取回 {covered}/{total} 行最近 15 分钟的新行，失败 {errors} 个会话", table.name);
 }
 
+/// How big is a full chat export, and what content shapes does it contain?
+fn report_chat_full(conn: &rusqlite::Connection, account: &str, table: &schema::TableInfo) {
+    let t = ident(&table.name);
+    let total: i64 = conn.query_row(&format!("SELECT count(*) FROM {t}"), [], |r| r.get(0)).unwrap_or(0);
+    let started = std::time::Instant::now();
+    let mut shapes: HashMap<String, usize> = HashMap::new();
+    let mut read = 0usize;
+    let page = 5_000;
+    loop {
+        let rows = schema::all_rows(conn, table, page, read).unwrap_or_default();
+        if rows.is_empty() {
+            break;
+        }
+        for row in &rows {
+            let content = parser::parse_row(account, table, row).to_content();
+            let label = match content {
+                RecalledContent::Text { .. } => "text",
+                RecalledContent::Image { .. } => "image",
+                RecalledContent::Video { .. } => "video",
+                RecalledContent::File { .. } => "file",
+                RecalledContent::Sticker { .. } => "sticker",
+                RecalledContent::Other { .. } => "other",
+                RecalledContent::NotArchived { .. } => "not_archived",
+            };
+            *shapes.entry(label.into()).or_default() += 1;
+        }
+        read += rows.len();
+        if rows.len() < page || read >= 20_000 {
+            break;
+        }
+    }
+    println!("表 {:<16} 共 {total} 行；取样 {read} 行耗时 {} 毫秒；类型 {:?}", table.name, started.elapsed().as_millis(), shapes);
+}
+
+/// Time the real monitor path in a private archive/snapshot. The first pass is
+/// startup priming, the second is a normal changed poll, the third is the full
+/// confirmation copy used when rows disappear.
+fn report_poll_cost(
+    paths: &AppPaths,
+    accounts: &[qq_safe_anti_recall_core::paths::AccountDb],
+    credentials: &HashMap<String, cipher::DbCredential>,
+) {
+    let root = paths.root.join("diagnostics").join("poll-bench");
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let archive = Archive::open(&root.join("archive.db"), &[7u8; 32]).unwrap();
+    for account in accounts {
+        let Some(credential) = credentials.get(&account.account) else { continue };
+        println!("\n==== 轮询基准：账号 {} ====", mask_id(&account.account));
+        let mut rt = qq_safe_anti_recall_core::poll::AccountRuntime::new(
+            account.clone(),
+            SnapshotPaths { db: root.join("nt_msg.db") },
+            Some(credential.clone()),
+            &root,
+        );
+        for pass in 0..3 {
+            if pass == 1 {
+                std::thread::sleep(std::time::Duration::from_secs(4));
+            }
+            let started = std::time::Instant::now();
+            let result = qq_safe_anti_recall_core::poll::poll_account(&mut rt, &archive, pass == 2, now_secs());
+            match result {
+                Ok(r) => {
+                    println!(
+                        "  pass={} wall={}ms total={}ms changed={} full={} new={} gone={} recalls={} | snapshot={}ms open={}ms rows={}ms archive={}ms gone_check={}ms tables={}ms",
+                        pass + 1,
+                        started.elapsed().as_millis(),
+                        r.elapsed_ms,
+                        r.changed,
+                        r.full_copy,
+                        r.new_messages,
+                        r.gone.len(),
+                        r.recalls.len(),
+                        r.snapshot_ms,
+                        r.open_ms,
+                        r.rows_ms,
+                        r.archive_ms,
+                        r.gone_ms,
+                        r.tables_ms,
+                    );
+                    if pass == 0 {
+                        let (conn, _) = cipher::open(&root.join("nt_msg.db"), credential).unwrap();
+                        for table in schema::discover(&conn).unwrap() {
+                            let t = std::time::Instant::now();
+                            let keys = schema::conversation_keys(&conn, &table).unwrap();
+                            let keys_ms = t.elapsed().as_millis();
+                            let sql = format!(
+                                "SELECT \"40027\", max(\"40003\") FROM {} WHERE \"40027\" IS NOT NULL GROUP BY \"40027\"",
+                                ident(&table.name)
+                            );
+                            let mut stmt = conn.prepare(&sql).unwrap();
+                            let wanted: Vec<(i64, i64)> = stmt
+                                .query_map([], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?.saturating_sub(8))))
+                                .unwrap()
+                                .map(|r| r.unwrap())
+                                .collect();
+                            drop(stmt);
+                            let t = std::time::Instant::now();
+                            let rows = schema::conversations_since(&conn, &table, &wanted, 800).unwrap();
+                            println!(
+                                "    query {}: keys={} ({}ms), wanted={}, join_rows={} ({}ms)",
+                                table.name,
+                                keys.len(),
+                                keys_ms,
+                                wanted.len(),
+                                rows.len(),
+                                t.elapsed().as_millis()
+                            );
+                        }
+                    }
+                }
+                Err(e) => println!("  pass={} failed: {e}", pass + 1),
+            }
+        }
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let rows_n = arg(&args, "--rows", 400).min(schema::MAX_WINDOW);
@@ -797,6 +1013,162 @@ fn main() {
     };
     report_archive(&archive, show_n, now);
 
+    if args.iter().any(|a| a == "--sessions") {
+        for account in &accounts {
+            let Some(credential) = credentials.get(&account.account) else { continue };
+            let monitor = paths.snapshot_db(&account.account);
+            if !monitor.db.is_file() {
+                println!("账号 {} 还没有监控快照", mask_id(&account.account));
+                continue;
+            }
+            match qq_safe_anti_recall_core::sessions::list_sessions(&monitor.db, credential) {
+                Ok(list) => {
+                    println!("账号 {} 共 {} 个会话（最多列 20 个）", mask_id(&account.account), list.len());
+                    for s in list.iter().take(20) {
+                        println!(
+                            "  {} 尾号={} QQ号={} 名称={} 名称长度={:?} 别名数={} 行数={} 最近={:?}",
+                            if s.kind == SessionKind::Group { "群聊" } else { "私聊" },
+                            tail(s.session_id.parse::<i64>().unwrap_or(0)),
+                            tail(s.number.parse::<i64>().unwrap_or(0)),
+                            if s.name.is_some() { "有" } else { "无" },
+                            s.name.as_ref().map(|n| n.chars().count()),
+                            s.aliases.len(),
+                            s.rows,
+                            s.last_at,
+                        );
+                    }
+                }
+                Err(e) => println!("  读取失败：{e}"),
+            }
+        }
+        return;
+    }
+
+    if args.iter().any(|a| a == "--session-columns") {
+        for account in &accounts {
+            let Some(credential) = credentials.get(&account.account) else { continue };
+            let monitor = paths.snapshot_db(&account.account);
+            let Ok((conn, _)) = cipher::open(&monitor.db, credential) else {
+                println!("账号 {} 的监控快照打不开", mask_id(&account.account));
+                continue;
+            };
+            for table in schema::discover(&conn).unwrap_or_default() {
+                println!("== 账号 {} 表 {} ({:?})", mask_id(&account.account), table.name, table.kind);
+                let sql = format!(
+                    "SELECT \"40021\", \"40030\", \"40020\", \"40033\", \"40093\", \"40013\" FROM {} WHERE \"40027\" IS NOT NULL GROUP BY \"40027\" LIMIT 4",
+                    table.name
+                );
+                let Ok(mut stmt) = conn.prepare(&sql) else { continue };
+                let rows = stmt.query_map([], |r| {
+                    let text = |i: usize| -> String {
+                        match r.get::<_, rusqlite::types::Value>(i) {
+                            Ok(rusqlite::types::Value::Text(s)) => s,
+                            Ok(rusqlite::types::Value::Integer(n)) => n.to_string(),
+                            _ => String::new(),
+                        }
+                    };
+                    Ok((text(0), text(1), text(2), text(3), text(4), text(5)))
+                });
+                let describe = |v: &str| {
+                    let numeric = !v.is_empty() && v.chars().all(|c| c.is_ascii_digit());
+                    let tail: String = v.chars().rev().take(4).collect::<Vec<_>>().into_iter().rev().collect();
+                    format!("{}/len{}/…{}", if numeric { "数字" } else { "文本" }, v.chars().count(), tail)
+                };
+                if let Ok(rows) = rows {
+                    for (a, b, c, d, e, f) in rows.flatten() {
+                        println!(
+                            "  40021={} 40030={} 40020={} 40033={} 40093={} 方向={}",
+                            describe(&a),
+                            describe(&b),
+                            describe(&c),
+                            describe(&d),
+                            describe(&e),
+                            f
+                        );
+                    }
+                }
+            }
+        }
+        return;
+    }
+
+    if args.iter().any(|a| a == "--tables") {
+        for account in &accounts {
+            let Some(credential) = credentials.get(&account.account) else { continue };
+            let monitor = paths.snapshot_db(&account.account);
+            let Ok((conn, _)) = cipher::open(&monitor.db, credential) else {
+                println!("账号 {} 的监控快照打不开", mask_id(&account.account));
+                continue;
+            };
+            println!("== 账号 {}", mask_id(&account.account));
+            for table in schema::describe_all(&conn) {
+                let cols: Vec<String> = table.columns.iter().map(|c| c.name.clone()).collect();
+                println!(
+                    "  {}  行数={:?}  列数={}  列={}",
+                    table.name,
+                    table.rows,
+                    cols.len(),
+                    cols.join(",")
+                );
+            }
+        }
+        return;
+    }
+
+    if args.iter().any(|a| a == "--recent-contacts") {
+        for account in &accounts {
+            let Some(credential) = credentials.get(&account.account) else { continue };
+            let monitor = paths.snapshot_db(&account.account);
+            let Ok((conn, _)) = cipher::open(&monitor.db, credential) else {
+                println!("账号 {} 的监控快照打不开", mask_id(&account.account));
+                continue;
+            };
+            println!("== 账号 {}", mask_id(&account.account));
+            let cols = [
+                "40010", "40027", "40021", "40030", "40020", "40033", "40050", "40093", "40094", "40095", "40096", "40051",
+                "41102", "40056", "40041", "40092", "40091", "40055",
+            ];
+            let list = cols.map(|c| format!("\"{c}\"")).join(", ");
+            let sql = format!("SELECT {list} FROM recent_contact_v3_table LIMIT 5");
+            let Ok(mut stmt) = conn.prepare(&sql) else {
+                println!("  没有 recent_contact_v3_table");
+                continue;
+            };
+            let rows = stmt.query_map([], |r| {
+                let mut out = Vec::new();
+                for i in 0..cols.len() {
+                    let v = match r.get::<_, rusqlite::types::Value>(i) {
+                        Ok(rusqlite::types::Value::Text(s)) => s,
+                        Ok(rusqlite::types::Value::Integer(n)) => n.to_string(),
+                        _ => String::new(),
+                    };
+                    out.push(v);
+                }
+                Ok(out)
+            });
+            let describe = |v: &str| {
+                let numeric = !v.is_empty() && v.chars().all(|c| c.is_ascii_digit());
+                let cjk = v.chars().any(|c| c as u32 > 0x2E80);
+                let tail: String = v.chars().rev().take(4).collect::<Vec<_>>().into_iter().rev().collect();
+                format!("{}/len{}/{}/…{}", if numeric { "数字" } else { "文本" }, v.chars().count(), if cjk { "含中文" } else { "无中文" }, tail)
+            };
+            if let Ok(rows) = rows {
+                for values in rows.flatten() {
+                    println!("  --- 一行 ---");
+                    for (i, v) in values.iter().enumerate() {
+                        println!("    {} = {}", cols[i], describe(v));
+                    }
+                }
+            }
+        }
+        return;
+    }
+
+    if args.iter().any(|a| a == "--bench-poll") {
+        report_poll_cost(&paths, &accounts, &credentials);
+        return;
+    }
+
     // A private snapshot: the running app must not be disturbed.
     let dst = SnapshotPaths { db: paths.root.join("diagnostics").join("nt_msg.db") };
     let mut state = SnapshotState::default();
@@ -808,10 +1180,46 @@ fn main() {
                 println!("快照复制失败：{e}");
                 continue;
             }
-            if let Ok((conn, _)) = qqplus_core::cipher::open(&dst.db, credential) {
+            if let Ok((conn, _)) = qq_safe_anti_recall_core::cipher::open(&dst.db, credential) {
                 if let Ok(tables) = schema::discover(&conn) {
                     for table in tables {
                         report_scan_cost(&conn, &table, now);
+                    }
+                }
+            }
+        }
+        return;
+    }
+
+    if args.iter().any(|a| a == "--chat") {
+        for account in &accounts {
+            let Some(credential) = credentials.get(&account.account) else { continue };
+            if let Err(e) = snapshot::refresh(&NtDbPaths { db: account.db.clone() }, &dst, true, &mut state) {
+                println!("快照复制失败：{e}");
+                continue;
+            }
+            if let Ok((conn, _)) = cipher::open(&dst.db, credential) {
+                if let Ok(tables) = schema::discover(&conn) {
+                    for table in &tables {
+                        report_chat_full(&conn, &account.account, table);
+                    }
+                }
+            }
+        }
+        return;
+    }
+
+    if args.iter().any(|a| a == "--media") {
+        for account in &accounts {
+            let Some(credential) = credentials.get(&account.account) else { continue };
+            if let Err(e) = snapshot::refresh(&NtDbPaths { db: account.db.clone() }, &dst, true, &mut state) {
+                println!("快照复制失败：{e}");
+                continue;
+            }
+            if let Ok((conn, _)) = qq_safe_anti_recall_core::cipher::open(&dst.db, credential) {
+                if let Ok(tables) = schema::discover(&conn) {
+                    for table in &tables {
+                        report_media(&conn, table, &account.account, now);
                     }
                 }
             }
@@ -826,7 +1234,7 @@ fn main() {
                 println!("快照复制失败：{e}");
                 continue;
             }
-            if let Ok((conn, _)) = qqplus_core::cipher::open(&dst.db, credential) {
+            if let Ok((conn, _)) = qq_safe_anti_recall_core::cipher::open(&dst.db, credential) {
                 if let Ok(tables) = schema::discover(&conn) {
                     for table in &tables {
                         report_replay(&conn, table, now);
@@ -844,7 +1252,7 @@ fn main() {
                 println!("快照复制失败：{e}");
                 continue;
             }
-            if let Ok((conn, _)) = qqplus_core::cipher::open(&dst.db, credential) {
+            if let Ok((conn, _)) = qq_safe_anti_recall_core::cipher::open(&dst.db, credential) {
                 if let Ok(tables) = schema::discover(&conn) {
                     for table in &tables {
                         for col in ["40058", "40003", "40002", "40050"] {
@@ -862,13 +1270,13 @@ fn main() {
             let Some(credential) = credentials.get(&account.account) else { continue };
             // Open the monitor's own snapshot as-is, without refreshing it.
             let monitor = paths.snapshot_db(&account.account);
-            match qqplus_core::cipher::open(&monitor.db, credential) {
+            match qq_safe_anti_recall_core::cipher::open(&monitor.db, credential) {
                 Ok((conn, _)) => report_snapshot(&conn, "监控快照", now),
                 Err(e) => println!("监控快照打不开：{e}"),
             }
             // Then a freshly copied, independent snapshot of the same source.
             match snapshot::refresh(&NtDbPaths { db: account.db.clone() }, &dst, true, &mut state) {
-                Ok(_) => match qqplus_core::cipher::open(&dst.db, credential) {
+                Ok(_) => match qq_safe_anti_recall_core::cipher::open(&dst.db, credential) {
                     Ok((conn, _)) => report_snapshot(&conn, "独立快照", now),
                     Err(e) => println!("独立快照打不开：{e}"),
                 },

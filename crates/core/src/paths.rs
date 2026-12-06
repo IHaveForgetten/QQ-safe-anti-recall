@@ -12,7 +12,7 @@ use crate::model::SessionKind;
 use crate::secret::SecretStore;
 use crate::snapshot::SnapshotPaths;
 
-pub const APP_DIR_NAME: &str = "QQ-plus";
+pub const APP_DIR_NAME: &str = "QQ-safe-anti-recall";
 
 #[derive(Debug, Clone)]
 pub struct AppPaths {
@@ -20,7 +20,7 @@ pub struct AppPaths {
 }
 
 impl AppPaths {
-    /// `%LOCALAPPDATA%\QQ-plus`
+    /// `%LOCALAPPDATA%\QQ-safe-anti-recall`
     pub fn system() -> CoreResult<Self> {
         let base = std::env::var_os("LOCALAPPDATA")
             .map(PathBuf::from)

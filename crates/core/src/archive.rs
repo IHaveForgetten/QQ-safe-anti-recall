@@ -58,8 +58,8 @@ pub fn content_text(content: &RecalledContent) -> String {
         RecalledContent::Image { file_name, .. } => {
             format!("[图片]{}", file_name.as_deref().unwrap_or(""))
         }
-        RecalledContent::Video { file_name } => format!("[视频]{}", file_name.as_deref().unwrap_or("")),
-        RecalledContent::File { file_name, size } => format!(
+        RecalledContent::Video { file_name, .. } => format!("[视频]{}", file_name.as_deref().unwrap_or("")),
+        RecalledContent::File { file_name, size, .. } => format!(
             "[文件]{}{}",
             file_name.as_deref().unwrap_or(""),
             size.map(|s| format!(" ({s} 字节)")).unwrap_or_default()
@@ -310,6 +310,21 @@ impl Archive {
                 PRIMARY KEY (account, src_table, session_id)
             );
             CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT NOT NULL);
+
+            -- QQ packs a multi-image / mixed-attachment send into one row, but
+            -- `messages.content` holds a single value. The remaining segments
+            -- live here so a revoke can rebuild every record even after a
+            -- restart, when no in-memory state is left.
+            CREATE TABLE IF NOT EXISTS message_media (
+                account      TEXT    NOT NULL,
+                src_table    TEXT    NOT NULL,
+                row_key      INTEGER NOT NULL,
+                position     INTEGER NOT NULL,
+                content      TEXT    NOT NULL,
+                seen_at      INTEGER NOT NULL,
+                PRIMARY KEY (account, src_table, row_key, position)
+            );
+            CREATE INDEX IF NOT EXISTS idx_message_media_time ON message_media (seen_at);
             "#,
         )
         .map_err(|e| CoreError::Archive(format!("无法初始化归档表结构：{e}")))?;
@@ -395,6 +410,73 @@ impl Archive {
             &format!("SELECT {MESSAGE_COLUMNS} FROM messages ORDER BY seen_at DESC, row_key DESC LIMIT ?1"),
             params![limit as i64],
         )
+    }
+
+    /// Candidates for disappearance detection. Pushing account, table, age and
+    /// usability into SQL avoids deserialising thousands of unrelated rows on
+    /// every poll of every table.
+    pub fn recent_candidates(&self, account: &str, table: &str, since: i64, limit: usize) -> CoreResult<Vec<ArchivedMessage>> {
+        self.load_all(
+            &format!(
+                "SELECT {MESSAGE_COLUMNS} FROM messages
+                 WHERE account = ?1 AND src_table = ?2 AND sent_at >= ?3
+                   AND is_notice = 0 AND is_empty = 0
+                 ORDER BY sent_at DESC, row_key DESC LIMIT ?4"
+            ),
+            params![account, table, since, limit as i64],
+        )
+    }
+
+    /// Replace the extra media segments of one message row.
+    pub fn store_extra_media(
+        &self,
+        account: &str,
+        table: &str,
+        row_key: i64,
+        contents: &[RecalledContent],
+        now: i64,
+    ) -> CoreResult<()> {
+        let tx = self.conn.unchecked_transaction().map_err(archive_err)?;
+        tx.execute(
+            "DELETE FROM message_media WHERE account = ?1 AND src_table = ?2 AND row_key = ?3",
+            params![account, table, row_key],
+        )
+        .map_err(archive_err)?;
+        {
+            let mut stmt = tx
+                .prepare(
+                    "INSERT INTO message_media (account, src_table, row_key, position, content, seen_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                )
+                .map_err(archive_err)?;
+            for (position, content) in contents.iter().enumerate() {
+                stmt.execute(params![account, table, row_key, position as i64, json(content)?, now])
+                    .map_err(archive_err)?;
+            }
+        }
+        tx.commit().map_err(archive_err)?;
+        Ok(())
+    }
+
+    pub fn extra_media(&self, account: &str, table: &str, row_key: i64) -> CoreResult<Vec<RecalledContent>> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT content FROM message_media
+                 WHERE account = ?1 AND src_table = ?2 AND row_key = ?3 ORDER BY position",
+            )
+            .map_err(archive_err)?;
+        let rows = stmt
+            .query_map(params![account, table, row_key], |r| r.get::<_, String>(0))
+            .map_err(archive_err)?;
+        let mut out = Vec::new();
+        for row in rows {
+            let text = row.map_err(archive_err)?;
+            if let Ok(content) = serde_json::from_str::<RecalledContent>(&text) {
+                out.push(content);
+            }
+        }
+        Ok(out)
     }
 
     /// Row keys in one conversation that already belong to a recall record.
@@ -491,6 +573,21 @@ impl Archive {
         rows.collect::<Result<Vec<_>, _>>().map_err(archive_err)
     }
 
+    /// Recall records together with the message row they refer to. A full chat
+    /// export needs this to mark revoked messages and to keep records whose
+    /// original row QQ already deleted.
+    pub fn recall_rows(&self) -> CoreResult<Vec<(RecallEvent, String, i64)>> {
+        let sql = format!("SELECT {RECALL_COLUMNS}, src_table, row_key FROM recalls");
+        let mut stmt = self.conn.prepare(&sql).map_err(archive_err)?;
+        let rows = stmt
+            .query_map([], |r| {
+                let event = row_to_event(r)?;
+                Ok((event, r.get::<_, String>(16)?, r.get::<_, i64>(17)?))
+            })
+            .map_err(archive_err)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(archive_err)
+    }
+
     pub fn mark_read(&self, ids: &[i64], read: bool) -> CoreResult<usize> {
         let mut n = 0;
         for id in ids {
@@ -515,18 +612,23 @@ impl Archive {
 
     /// Delete plain (non-revoked) messages older than `cutoff`; returns rows removed.
     pub fn purge_messages_before(&self, cutoff: i64) -> CoreResult<usize> {
-        self.conn.execute(
+        let removed = self.conn.execute(
             "DELETE FROM messages WHERE seen_at < ?1
              AND NOT EXISTS (SELECT 1 FROM recalls r WHERE r.account = messages.account
                              AND r.src_table = messages.src_table AND r.row_key = messages.row_key)",
             params![cutoff],
-        ).map_err(archive_err)
+        ).map_err(archive_err)?;
+        self.conn
+            .execute("DELETE FROM message_media WHERE seen_at < ?1", params![cutoff])
+            .map_err(archive_err)?;
+        Ok(removed)
     }
 
     /// Remove every stored message and revoke record.
     pub fn clear(&self) -> CoreResult<()> {
         let tx = self.conn.unchecked_transaction().map_err(archive_err)?;
-        tx.execute_batch("DELETE FROM messages; DELETE FROM recalls; DELETE FROM sessions;").map_err(archive_err)?;
+        tx.execute_batch("DELETE FROM messages; DELETE FROM recalls; DELETE FROM sessions; DELETE FROM message_media;")
+            .map_err(archive_err)?;
         tx.commit().map_err(archive_err)?;
         Ok(())
     }
@@ -846,7 +948,7 @@ mod tests {
     fn content_text_covers_every_shape() {
         assert_eq!(content_text(&RecalledContent::Text { text: "hi".into() }), "hi");
         assert!(content_text(&RecalledContent::Image { file_name: Some("a.png".into()), local_path: None }).contains("a.png"));
-        assert!(content_text(&RecalledContent::File { file_name: None, size: Some(12) }).contains("12"));
+        assert!(content_text(&RecalledContent::File { file_name: None, size: Some(12), local_path: None }).contains("12"));
         assert_eq!(content_text(&RecalledContent::NotArchived { tip_text: None }), "");
     }
 

@@ -108,10 +108,10 @@ export function ToastPage() {
             onMouseEnter={() => setHovered(card.id)}
             onMouseLeave={() => setHovered(null)}
             onClick={() => openRecord(event)}
-            className="group pointer-events-auto relative animate-toast-in cursor-pointer select-none overflow-hidden rounded-xl border border-recall/35 bg-card/95 p-3.5 text-card-foreground shadow-[0_18px_48px_-16px_rgba(0,0,0,0.5)] backdrop-blur-xl transition-transform duration-200 hover:scale-[1.015]"
+            className="group pointer-events-auto relative animate-toast-in cursor-pointer select-none border border-border border-l-2 border-l-recall bg-card p-4 text-card-foreground"
           >
             <div className="flex items-center gap-2">
-              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-recall text-recall-foreground">
+              <span className="flex h-6 w-6 shrink-0 items-center justify-center bg-recall text-recall-foreground">
                 <svg
                   viewBox="0 0 24 24"
                   className="h-3.5 w-3.5"
@@ -136,7 +136,7 @@ export function ToastPage() {
               </time>
             </div>
 
-            <div className="quoted mt-2.5 line-clamp-2 rounded-r-lg px-2.5 py-1.5 text-[13px] leading-5">
+            <div className="mt-3 line-clamp-2 border-l-2 border-l-recall bg-muted px-3 py-2 text-[13px] leading-5">
               {hidden ? (
                 <span className="text-muted-foreground">
                   {event.content.kind === "text" ? "已隐藏消息原文" : contentSummary(event.content)}
@@ -150,11 +150,12 @@ export function ToastPage() {
               <span>
                 {event.recallerName ? `${event.recallerName} 撤回了一条消息` : "一条消息被撤回"}
                 {event.senderIsSelf && " · 你发的"}
+                {event.content.kind === "image" && event.content.localPath && " · 图片已保全"}
               </span>
               <span className="ml-auto">{hovered === card.id ? "已暂停" : `${Math.ceil(card.leftMs / 1000)} 秒`}</span>
             </div>
 
-            <div className="absolute inset-x-0 bottom-0 h-[3px] bg-primary/15">
+            <div className="absolute inset-x-0 bottom-0 h-[2px] bg-border">
               <div
                 className={cn("h-full bg-recall", hovered !== card.id && "transition-[width] duration-100 ease-linear")}
                 style={{ width: `${((TOAST_SECONDS * 1000 - card.leftMs) / (TOAST_SECONDS * 1000)) * 100}%` }}

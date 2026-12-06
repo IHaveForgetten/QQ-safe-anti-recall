@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use qqplus_core::{
+use qq_safe_anti_recall_core::{
     cipher,
     model::{mask_id, AppStatus, ErrorEntry, SessionKind},
     paths::{self, AppPaths},
@@ -147,7 +147,7 @@ pub fn build(paths: &AppPaths, settings: &Settings, status: &AppStatus, stats: &
 /// monitor's copy. No chat content is read: only `sqlite_master` and row counts.
 fn describe_tables(
     paths: &AppPaths,
-    accounts: &[qqplus_core::paths::AccountDb],
+    accounts: &[qq_safe_anti_recall_core::paths::AccountDb],
     credentials: &std::collections::HashMap<String, cipher::DbCredential>,
 ) -> Vec<TableView> {
     let Some(account) = accounts.iter().find(|a| credentials.contains_key(&a.account)) else {

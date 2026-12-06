@@ -1,12 +1,14 @@
 import { useState, type ReactNode } from "react";
-import { Bell, Database, FolderOpen, KeyRound, MonitorSmartphone, ShieldCheck, Trash2, type LucideIcon } from "lucide-react";
+import { Bell, Database, Filter, FolderOpen, KeyRound, MonitorSmartphone, ShieldCheck, Trash2, Users, type LucideIcon } from "lucide-react";
 import { Button } from "../components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../components/ui/dialog";
 import { Input } from "../components/ui/input";
 import { Slider } from "../components/ui/slider";
 import { Switch } from "../components/ui/switch";
+import { SessionPicker } from "../components/SessionPicker";
+import { RecordTypesPicker } from "../components/RecordTypesPicker";
 import { useApp } from "../app/AppContext";
-import type { Settings as SettingsModel } from "../lib/api";
+import { type Settings as SettingsModel } from "../lib/api";
 import { formatBytes, maskId } from "../lib/format";
 import { cn } from "../lib/utils";
 
@@ -99,7 +101,7 @@ export function SettingsPage() {
   };
 
   return (
-    <div className="mx-auto w-full max-w-[760px] space-y-4 px-6 pb-10">
+    <div className="mx-auto w-full max-w-[760px] space-y-4 px-4 pb-10 sm:px-6">
       <div className="pt-5">
         <h1 className="text-heading">设置</h1>
         <p className="mt-0.5 text-sm text-muted-foreground">改动即时生效，并只保存在本机。</p>
@@ -112,6 +114,14 @@ export function SettingsPage() {
         <Row title="关闭窗口即最小化到托盘" description="开启后，点关闭按钮只是收起窗口，监控继续。">
           <Switch checked={settings.minimizeToTray} onCheckedChange={(v) => set("minimizeToTray", v)} aria-label="关闭窗口最小化到托盘" />
         </Row>
+      </Section>
+
+      <Section icon={Filter} title="记录的消息类型" description="关掉的类型不会归档、不会保全附件，也不会在撤回时生成记录；记录得越少，每次检查越快。">
+        <RecordTypesPicker />
+      </Section>
+
+      <Section icon={Users} title="只记录指定的人" description="默认记录本机所有会话，每次检查都要读完整个消息库。可以一键改成「只记录群聊」「只记录好友」，也可以在下面的列表里逐个勾选；未勾选的会话不归档、不保全附件、不生成撤回记录，导出也不会包含它们。">
+        <SessionPicker />
       </Section>
 
       <Section icon={Database} title="监控" description="看哪些账号、多久看一次。只有 QQ 写入新消息时才会真正工作。">
@@ -251,7 +261,7 @@ export function SettingsPage() {
           </Button>
         </Row>
         <Row title="版本" description={`消息库 ${status.accounts[0] ? formatBytes(status.accounts[0].dbBytes) : "尚未发现"}`}>
-          <span className="font-mono text-xs text-muted-foreground">QQ-plus v0.1.0</span>
+          <span className="font-mono text-xs text-muted-foreground">QQ-safe-anti-recall v0.1.0</span>
         </Row>
       </Section>
 

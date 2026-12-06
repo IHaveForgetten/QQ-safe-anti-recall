@@ -67,7 +67,7 @@ impl Monitor {
         let status = Arc::new(Mutex::new(AppStatus::minimal(MonitorState::Idle, "正在启动…")));
         let shared = Arc::clone(&status);
         let thread = std::thread::Builder::new()
-            .name("qqplus-monitor".into())
+            .name("qq-safe-anti-recall-monitor".into())
             .spawn(move || run(paths, settings, archive, rx, events, shared))
             .map_err(|e| CoreError::Config(format!("无法启动监控线程：{e}")))?;
         Ok(Monitor { tx, status, thread: Some(thread) })
@@ -148,11 +148,16 @@ impl Engine {
                     let mut kept = old.swap_remove(i);
                     kept.info = info;
                     kept.credential = credential;
+                    kept.record_types = self.settings.record_types.clone();
+                    kept.record_sessions = self.settings.record_sessions.clone();
                     next.push(kept);
                 }
                 None => {
                     let snapshot = self.paths.snapshot_db(&account);
-                    next.push(AccountRuntime::new(info, snapshot, credential));
+                    let mut rt = AccountRuntime::new(info, snapshot, credential, &self.paths.root);
+                    rt.record_types = self.settings.record_types.clone();
+                    rt.record_sessions = self.settings.record_sessions.clone();
+                    next.push(rt);
                 }
             }
         }
@@ -288,7 +293,7 @@ impl Engine {
                     account: r.account().to_string(),
                     masked: mask_id(r.account()),
                     db_path: r.info.db.display().to_string(),
-                    db_bytes: r.info.db_bytes,
+                    db_bytes: live_db_bytes(&r.info.db),
                     has_key: r.credential.is_some(),
                     enabled: true,
                     last_verified_at: r.last_verified_at,
@@ -303,6 +308,16 @@ impl Engine {
             scanning: None,
         }
     }
+}
+
+/// Live size of QQ's message database: the main file plus its WAL. The size
+/// seen when the account was discovered goes stale as soon as QQ writes, and
+/// the main file alone only grows at a checkpoint, so the status bar would look
+/// frozen. Reading the files each time keeps it honest.
+fn live_db_bytes(db: &std::path::Path) -> u64 {
+    let main = std::fs::metadata(db).map(|m| m.len()).unwrap_or(0);
+    let wal = std::fs::metadata(crate::snapshot::wal_path(db)).map(|m| m.len()).unwrap_or(0);
+    main + wal
 }
 
 /// 2s, 4s, 8s … capped at one minute.
@@ -392,7 +407,7 @@ fn lower_thread_priority() {}
 pub fn init_logging(logs_dir: &std::path::Path) -> CoreResult<tracing_appender::non_blocking::WorkerGuard> {
     std::fs::create_dir_all(logs_dir).map_err(|e| CoreError::Config(format!("无法创建日志目录：{e}")))?;
     let appender = tracing_appender::rolling::Builder::new()
-        .filename_prefix("qqplus")
+        .filename_prefix("qq-safe-anti-recall")
         .filename_suffix("log")
         .rotation(tracing_appender::rolling::Rotation::DAILY)
         .max_log_files(7)
@@ -449,7 +464,7 @@ mod tests {
 
         let info = paths::AccountDb { account: "123456".into(), db: dir.path().join("nt_msg.db"), db_bytes: 0, modified: None };
         let snapshot = crate::snapshot::SnapshotPaths { db: dir.path().join("s.db") };
-        e.accounts.push(AccountRuntime::new(info, snapshot, None));
+        e.accounts.push(AccountRuntime::new(info, snapshot, None, &e.paths.root));
         assert_eq!(state(&e), MonitorState::NeedKey);
 
         e.accounts[0].credential = Some(DbCredential::new("00".repeat(32), "00".repeat(16)));
@@ -477,6 +492,26 @@ mod tests {
         let first = e.errors.front().unwrap();
         assert!(first.message.starts_with("123***"), "{}", first.message);
         assert!(!first.advice.is_empty());
+    }
+
+    #[test]
+    fn status_reports_the_live_database_size() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("nt_msg.db");
+        std::fs::write(&db, vec![0u8; 4096]).unwrap();
+        std::fs::write(crate::snapshot::wal_path(&db), vec![0u8; 1024]).unwrap();
+
+        let mut e = Engine::new(AppPaths::new(dir.path().join("app")), Settings::default());
+        let info = paths::AccountDb { account: "123456".into(), db: db.clone(), db_bytes: 0, modified: None };
+        let snapshot = crate::snapshot::SnapshotPaths { db: dir.path().join("s.db") };
+        e.accounts.push(AccountRuntime::new(info, snapshot, None, &e.paths.root));
+
+        // The size recorded when the account was discovered is deliberately 0 here.
+        assert_eq!(e.status((0, 0)).accounts[0].db_bytes, 4096 + 1024);
+
+        // QQ keeps writing into the WAL, and the next status has to follow it.
+        std::fs::write(crate::snapshot::wal_path(&db), vec![0u8; 8192]).unwrap();
+        assert_eq!(e.status((0, 0)).accounts[0].db_bytes, 4096 + 8192);
     }
 
     #[cfg(windows)]

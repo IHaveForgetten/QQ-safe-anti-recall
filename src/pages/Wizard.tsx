@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
-import { ArrowLeft, ArrowRight, Check, FolderSearch, KeyRound, LoaderCircle, RefreshCw, ShieldCheck, TriangleAlert } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, Filter, FolderSearch, KeyRound, LoaderCircle, RefreshCw, ShieldCheck, TriangleAlert, Users } from "lucide-react";
 import { Button } from "../components/ui/button";
 import { Progress } from "../components/ui/progress";
 import { Logo } from "../components/TopNav";
+import { SessionPicker } from "../components/SessionPicker";
+import { RecordTypesPicker } from "../components/RecordTypesPicker";
 import { useApp } from "../app/AppContext";
 import type { Diagnostics, ScanReport } from "../lib/api";
 import { allVerified, scanAdvice } from "../lib/api";
@@ -83,7 +85,7 @@ export function WizardPage() {
       <header className="flex h-14 shrink-0 items-center gap-3 border-b border-border/80 px-5 select-none">
         <Logo />
         <div className="leading-tight">
-          <div className="text-[15px] font-semibold">欢迎使用 QQ-plus</div>
+          <div className="text-[15px] font-semibold">欢迎使用 QQ-safe-anti-recall</div>
           <div className="text-[11px] text-muted-foreground">三步开始，之后就可以把它忘掉</div>
         </div>
         <ol className="ml-auto flex items-center gap-1.5" aria-label="设置步骤">
@@ -109,6 +111,35 @@ export function WizardPage() {
       </header>
 
       <main className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
+        {/* Recording scope comes first: recording everything makes every check
+            read the whole database, so it is worth deciding before monitoring. */}
+        <section className="surface p-4">
+          <div className="flex items-center gap-2 text-[15px] font-medium">
+            <Users className="h-4 w-4 text-primary" />
+            选择要记录的聊天
+          </div>
+          <p className="mt-2 text-sm leading-6 text-muted-foreground">
+            默认记录本机所有会话，但这样每次检查都要读完整个消息库，会慢不少；只记录你勾选的人与群会明显更快。
+            列表读自本机消息库，完成「提取密钥」后才会出现。这一步可以跳过，之后随时能在「设置 → 只记录指定的人」里改。
+          </p>
+          <div className="mt-3">
+            <SessionPicker />
+          </div>
+        </section>
+
+        <section className="surface mt-4 p-4">
+          <div className="flex items-center gap-2 text-[15px] font-medium">
+            <Filter className="h-4 w-4 text-primary" />
+            选择要记录的消息类型
+          </div>
+          <p className="mt-2 text-sm leading-6 text-muted-foreground">
+            关掉的类型不会归档、不会保全附件，也不会在撤回时生成记录。记录的类型越少，每次检查要读取和保全的内容越少，耗时越短。
+          </p>
+          <div className="mt-3">
+            <RecordTypesPicker />
+          </div>
+        </section>
+
         {/* promises: always visible so the choice to continue is an informed one */}
         <section className="surface p-4">
           <div className="flex items-center gap-2 text-[15px] font-medium">
@@ -276,7 +307,7 @@ export function WizardPage() {
             </div>
             <p className="mt-2 text-sm leading-6 text-muted-foreground">
               {allReady
-                ? "QQ-plus 会在托盘里安静地待着。有人撤回消息时，右下角会弹出提醒，记录同时保存到撤回时间线。关掉窗口它也不会退出。"
+                ? "QQ-safe-anti-recall 会在托盘里安静地待着。有人撤回消息时，右下角会弹出提醒，记录同时保存到撤回时间线。关掉窗口它也不会退出。"
                 : "目前还没有可监控的账号。登录 QQ 后，在设置里点“打开向导”重新提取密钥即可。"}
             </p>
             <ul className="mt-3 space-y-1.5 text-sm text-muted-foreground">

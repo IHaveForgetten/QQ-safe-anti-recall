@@ -15,7 +15,7 @@ function useNow(intervalMs = 10_000): number {
 
 const APP_VERSION = "0.1.0";
 
-/** Fixed 32px bottom bar: account, key, last check, archive size, version. */
+/** Bottom rule of the grid: fixed 32px strip, no decoration. */
 export function StatusBar() {
   const { status } = useApp();
   const now = useNow();
@@ -31,26 +31,23 @@ export function StatusBar() {
     },
     { label: "密钥", value: keyReady ? "已就绪" : status.accounts.length ? "待提取" : "—", tone: keyReady ? "ok" : "warn" },
     { label: "上次检查", value: status.lastCheckAt ? formatTime(status.lastCheckAt, new Date(now)) : "尚未检查" },
-    {
-      label: "耗时",
-      value: status.lastCheckMs != null ? `${status.lastCheckMs} ms` : "—",
-    },
+    { label: "耗时", value: status.lastCheckMs != null ? `${status.lastCheckMs} ms` : "—" },
     { label: "已归档", value: status.archivedMessages.toLocaleString("zh-CN") },
   ];
 
   return (
-    <footer className="chrome fixed inset-x-0 bottom-0 z-30 flex h-8 items-center gap-4 px-4 text-[11.5px] text-muted-foreground select-none">
-      <span className="inline-flex items-center gap-1.5 font-medium text-foreground/80">
+    <footer className="app-statusbar flex items-center gap-4 overflow-hidden whitespace-nowrap px-4 text-[11px] text-muted-foreground select-none">
+      <span className="inline-flex shrink-0 items-center gap-1.5 font-semibold uppercase tracking-[0.12em] text-foreground">
         <Radio className="h-3 w-3" />
         本机只读
       </span>
-      <span className="h-3 w-px bg-border" />
+      <span className="h-3 w-px shrink-0 bg-border" />
       {items.map((item) => (
-        <span key={item.label} className="inline-flex items-center gap-1.5 whitespace-nowrap">
-          <span className="text-muted-foreground/70">{item.label}</span>
+        <span key={item.label} className="inline-flex shrink-0 items-center gap-1.5">
+          <span className="opacity-70">{item.label}</span>
           <span
             className={cn(
-              "font-medium tabular-nums text-foreground/80",
+              "font-medium tabular-nums text-foreground/85",
               item.tone === "ok" && "text-success",
               item.tone === "warn" && "text-recall",
             )}
@@ -60,8 +57,8 @@ export function StatusBar() {
           </span>
         </span>
       ))}
-      {account && <span className="hidden truncate lg:inline">消息库 {formatBytes(account.dbBytes)}</span>}
-      <span className="ml-auto font-medium tabular-nums">v{APP_VERSION}</span>
+      {account && <span className="hidden truncate xl:inline">消息库 {formatBytes(account.dbBytes)}</span>}
+      <span className="ml-auto shrink-0 font-mono font-medium tabular-nums">v{APP_VERSION}</span>
     </footer>
   );
 }

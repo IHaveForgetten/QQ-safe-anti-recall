@@ -6,7 +6,7 @@
 
 import { createTauriBackend } from "./tauri-backend";
 import { isTauri } from "./utils";
-import { SAMPLE_ACCOUNT, SAMPLE_SETTINGS, now, sampleDiagnostics, sampleRecalls, sampleStatus } from "./sample-data";
+import { SAMPLE_ACCOUNT, SAMPLE_SETTINGS, now, sampleDiagnostics, sampleRecalls, sampleSessions, sampleStatus } from "./sample-data";
 import type {
   AppStatus,
   Backend,
@@ -38,6 +38,16 @@ export function createMockBackend(): MockBackend {
   let settings: Settings = { ...SAMPLE_SETTINGS };
   let setupDone = !new URLSearchParams(window.location.search).has("setup");
   let status: AppStatus = sampleStatus(setupDone);
+  let launcherInstalled = false;
+  const mockLauncher = () => ({
+    launcherMode: false,
+    qqRunning: true,
+    qqCommand: "E:\\QQ\\QQ.exe",
+    shortcut: launcherInstalled ? "C:\\Users\\VOS-User\\Desktop\\QQ-safe-anti-recall.lnk" : null,
+    backup: launcherInstalled ? "C:\\Users\\VOS-User\\Desktop\\QQ.原版.lnk" : null,
+    installed: launcherInstalled,
+    exe: "E:\\WorkSpace\\QQ-safe-anti-recall\\target\\release\\qq-safe-anti-recall.exe",
+  });
 
   const emitStatus = () => {
     status = { ...status, unreadRecalls: recalls.filter((r) => !r.read).length };
@@ -125,12 +135,63 @@ export function createMockBackend(): MockBackend {
       emitStatus();
     },
     getDiagnostics: async (): Promise<Diagnostics> => sampleDiagnostics(status),
-    saveDiagnostics: async () => "C:\\Users\\VOS-User\\AppData\\Local\\QQ-plus\\diagnostics.json",
+    saveDiagnostics: async () => "C:\\Users\\VOS-User\\AppData\\Local\\QQ-safe-anti-recall\\diagnostics.json",
     openDataDir: async () => undefined,
     setPhase: async () => undefined,
     focusRecall: async () => undefined,
     dismissToast: async () => undefined,
     takeToast: async () => [],
+    exportChat: async (format, filter) =>
+      `${filter.scope === "all" ? "全部聊天记录" : "撤回记录"}-preview.${format}`,
+    openExportDir: async () => undefined,
+    mediaData: async () =>
+      "data:image/svg+xml;utf8," +
+      encodeURIComponent(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="100%" height="100%" fill="#1d1d1d"/><text x="50%" y="50%" fill="#ff4b3e" font-family="sans-serif" font-size="20" text-anchor="middle" dominant-baseline="middle">示例图片（预览）</text></svg>',
+      ),
+    openMediaFile: async () => undefined,
+    listSessions: async (onProgress) => {
+      const steps: [number, string][] = [
+        [0, "打开消息库"],
+        [1, "读取群聊的会话"],
+        [2, "读取群聊的昵称"],
+        [3, "读取好友的会话"],
+        [4, "读取好友的昵称"],
+      ];
+      for (const [done, stage] of steps) {
+        onProgress?.({ stage, done, total: 4 });
+        await sleep(160);
+      }
+      return sampleSessions();
+    },
+    setWindowIcon: async () => undefined,
+    launcherStatus: async () => mockLauncher(),
+    installLauncher: async () => {
+      launcherInstalled = true;
+      return mockLauncher();
+    },
+    restoreLauncher: async () => {
+      launcherInstalled = false;
+      return mockLauncher();
+    },
+    launchQqNow: async () => "QQ 已在运行（预览）",
+    exportRecalls: async (format) => {
+      const stamp = new Date().toISOString().replace(/[-:T]/g, "").slice(0, 14);
+      const name = `撤回记录-${stamp}.${format === "xlsx" ? "xlsx" : format}`;
+      if (format !== "xlsx") {
+        const body =
+          format === "html"
+            ? `<!doctype html><meta charset="utf-8"><title>QQ-safe-anti-recall 预览导出</title><h1>QQ-safe-anti-recall · 撤回消息记录</h1><p>预览模式下的示例导出。正式导出会生成完整的聊天界面。</p><ul>${recalls.map((r) => `<li>${r.senderName ?? "未知"}：${r.content.kind === "text" ? r.content.text : r.content.kind}</li>`).join("")}</ul>`
+            : `# QQ-safe-anti-recall · 撤回消息记录\n\n${recalls.map((r) => `- ${r.senderName ?? "未知"}：${r.content.kind === "text" ? r.content.text : r.content.kind}`).join("\n")}\n`;
+        const url = URL.createObjectURL(new Blob([body], { type: "text/plain;charset=utf-8" }));
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = name;
+        link.click();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+      return name;
+    },
     onToast: () => () => undefined,
     onFocusRecall: () => () => undefined,
     onRecall: (cb) => subscribe(recallListeners, cb),
@@ -158,7 +219,7 @@ export function getBackend(): Backend {
     cached = createTauriBackend();
   } else {
     const mock = createMockBackend();
-    (window as unknown as { __QQPLUS_MOCK__: MockBackend }).__QQPLUS_MOCK__ = mock;
+    (window as unknown as { __QQSAFE_MOCK__: MockBackend }).__QQSAFE_MOCK__ = mock;
     cached = mock;
   }
   return cached;

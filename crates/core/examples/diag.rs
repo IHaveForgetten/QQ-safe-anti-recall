@@ -7,7 +7,7 @@
 //! printed. The only values shown verbatim are small type codes.
 //!
 //! Usage:
-//!   cargo run -p qqplus-core --example diag -- [--scan] [--tips N] [--rows N]
+//!   cargo run -p qq-safe-anti-recall-core --example diag -- [--scan] [--tips N] [--rows N]
 //!
 //!   --scan    scan QQ's memory (read-only) for keys and store the verified ones
 //!   --tips N  search the newest N rows for revoke notices and show their shape
@@ -17,15 +17,15 @@ use std::collections::BTreeMap;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
-use qqplus_core::cipher;
-use qqplus_core::keyfind::ScanProgress;
-use qqplus_core::model::mask_id;
-use qqplus_core::parser::{self, ParsedMessage};
-use qqplus_core::paths::{self, AppPaths};
-use qqplus_core::proto::{Message, WireValue};
-use qqplus_core::revoke;
-use qqplus_core::schema::{self, Cell, TableInfo};
-use qqplus_core::{config, setup, snapshot};
+use qq_safe_anti_recall_core::cipher;
+use qq_safe_anti_recall_core::keyfind::ScanProgress;
+use qq_safe_anti_recall_core::model::mask_id;
+use qq_safe_anti_recall_core::parser::{self, ParsedMessage};
+use qq_safe_anti_recall_core::paths::{self, AppPaths};
+use qq_safe_anti_recall_core::proto::{Message, WireValue};
+use qq_safe_anti_recall_core::revoke;
+use qq_safe_anti_recall_core::schema::{self, Cell, TableInfo};
+use qq_safe_anti_recall_core::{config, setup, snapshot};
 use rusqlite::types::Value;
 use rusqlite::Connection;
 
@@ -111,7 +111,7 @@ fn body_of(names: &[String], row: &[Value]) -> Option<Vec<u8>> {
 }
 
 fn hours_ago(ts: Option<i64>) -> String {
-    ts.map(|t| format!("{:.1}", (qqplus_core::poll::now_secs() - t).max(0) as f64 / 3600.0))
+    ts.map(|t| format!("{:.1}", (qq_safe_anti_recall_core::poll::now_secs() - t).max(0) as f64 / 3600.0))
         .unwrap_or_else(|| "?".into())
 }
 
@@ -291,7 +291,7 @@ fn main() {
     let settings = config::load(&paths.config_file());
     let root = paths::tencent_files_root(settings.tencent_files_dir.as_deref().map(std::path::Path::new));
 
-    println!("QQ-plus 诊断（已脱敏） v{}", qqplus_core::version());
+    println!("QQ-safe-anti-recall 诊断（已脱敏） v{}", qq_safe_anti_recall_core::version());
     match paths::find_qq_install() {
         Some(qq) => println!(
             "QQ: {}  内核 {:?}  启动器 {:?}",
@@ -408,6 +408,6 @@ fn main() {
 }
 
 /// Error text may embed file paths; keep the account number masked.
-fn mask_error(error: &qqplus_core::CoreError, account: &str) -> String {
+fn mask_error(error: &qq_safe_anti_recall_core::CoreError, account: &str) -> String {
     error.to_string().replace(account, &mask_id(account))
 }

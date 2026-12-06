@@ -1,169 +1,388 @@
 /*
- * Theme variables, shared chrome and motion.
- * Tailwind's directives live in ../index.css; this file is plain CSS loaded
+ * QQ-safe-anti-recall design system — Swiss / International Typographic Style.
+ * Grid first, sans-serif only, high contrast, one accent colour, no decoration.
+ * Tailwind directives live in ../index.css; this file is plain CSS loaded
  * afterwards, so PostCSS does not need a matching @tailwind layer here.
  */
 
-  :root {
-    color-scheme: light;
-    --background: 220 14% 97%;
-    --foreground: 218 14% 10%;
-    --card: 0 0% 100%;
-    --card-foreground: 218 14% 10%;
-    --popover: 0 0% 100%;
-    --popover-foreground: 218 14% 10%;
-    --primary: 175 84% 32%;
-    --primary-foreground: 0 0% 100%;
-    --secondary: 220 13% 92%;
-    --secondary-foreground: 218 12% 16%;
-    --muted: 220 14% 94%;
-    --muted-foreground: 218 8% 39%;
-    --accent: 220 14% 93%;
-    --accent-foreground: 218 14% 10%;
-    --destructive: 0 72% 45%;
-    --destructive-foreground: 0 0% 100%;
-    --border: 220 13% 89%;
-    --input: 220 13% 84%;
-    --ring: 175 84% 32%;
-    --recall: 33 92% 42%;
-    --recall-foreground: 0 0% 100%;
-    --recall-soft: 38 100% 96%;
-    --success: 142 72% 30%;
-    --info: 217 85% 47%;
-    --warning: 31 95% 40%;
-    --radius: 0.625rem;
-    --glow: 175 84% 32%;
-  }
+:root {
+  color-scheme: light;
+  --background: 60 20% 98%;
+  --foreground: 0 0% 7%;
+  --card: 0 0% 100%;
+  --card-foreground: 0 0% 7%;
+  --popover: 0 0% 100%;
+  --popover-foreground: 0 0% 7%;
+  /* International red: the single accent, used only where attention is due. */
+  --primary: 4 76% 46%;
+  --primary-foreground: 0 0% 100%;
+  --secondary: 60 8% 93%;
+  --secondary-foreground: 0 0% 12%;
+  --muted: 60 10% 94%;
+  --muted-foreground: 60 3% 42%;
+  --accent: 60 10% 92%;
+  --accent-foreground: 0 0% 7%;
+  --destructive: 4 76% 46%;
+  --destructive-foreground: 0 0% 100%;
+  --border: 60 6% 84%;
+  --input: 60 6% 80%;
+  --ring: 4 76% 46%;
+  --recall: 4 76% 46%;
+  --recall-foreground: 0 0% 100%;
+  --recall-soft: 4 70% 97%;
+  --success: 145 63% 30%;
+  --info: 214 70% 42%;
+  --warning: 35 90% 40%;
+  --radius: 0.125rem;
+  --grid-line: 60 6% 90%;
+}
 
-  .dark {
-    color-scheme: dark;
-    --background: 221 16% 7%;
-    --foreground: 220 14% 93%;
-    --card: 222 13% 11%;
-    --card-foreground: 220 14% 93%;
-    --popover: 222 13% 11%;
-    --popover-foreground: 220 14% 93%;
-    --primary: 173 80% 40%;
-    --primary-foreground: 221 16% 7%;
-    --secondary: 220 10% 17%;
-    --secondary-foreground: 220 12% 85%;
-    --muted: 220 10% 15%;
-    --muted-foreground: 218 10% 66%;
-    --accent: 220 10% 17%;
-    --accent-foreground: 220 14% 93%;
-    --destructive: 0 73% 59%;
-    --destructive-foreground: 0 0% 100%;
-    --border: 220 10% 19%;
-    --input: 220 10% 25%;
-    --ring: 173 80% 40%;
-    --recall: 38 92% 50%;
-    --recall-foreground: 221 16% 7%;
-    --recall-soft: 30 60% 14%;
-    --success: 142 72% 44%;
-    --info: 217 91% 62%;
-    --warning: 32 95% 56%;
-    --glow: 173 80% 40%;
-  }
+.dark {
+  color-scheme: dark;
+  --background: 0 0% 6%;
+  --foreground: 60 8% 95%;
+  --card: 0 0% 9%;
+  --card-foreground: 60 8% 95%;
+  --popover: 0 0% 9%;
+  --popover-foreground: 60 8% 95%;
+  --primary: 4 84% 60%;
+  --primary-foreground: 0 0% 100%;
+  --secondary: 0 0% 15%;
+  --secondary-foreground: 60 8% 92%;
+  --muted: 0 0% 13%;
+  --muted-foreground: 60 4% 64%;
+  --accent: 0 0% 16%;
+  --accent-foreground: 60 8% 95%;
+  --destructive: 4 84% 60%;
+  --destructive-foreground: 0 0% 100%;
+  --border: 0 0% 22%;
+  --input: 0 0% 28%;
+  --ring: 4 84% 60%;
+  --recall: 4 84% 60%;
+  --recall-foreground: 0 0% 8%;
+  --recall-soft: 4 40% 13%;
+  --success: 145 55% 52%;
+  --info: 214 80% 68%;
+  --warning: 35 90% 60%;
+  --grid-line: 0 0% 15%;
+}
 
-  html,
-  body,
-  #root {
-    height: 100%;
-  }
+html,
+body,
+#root {
+  height: 100%;
+}
 
-  body {
-    @apply bg-background text-foreground antialiased;
-    font-feature-settings: "tnum" 1, "ss01" 1;
-    -webkit-font-smoothing: antialiased;
-  }
+body {
+  @apply bg-background text-foreground antialiased;
+  font-feature-settings: "tnum" 1, "ss01" 1, "kern" 1;
+  -webkit-font-smoothing: antialiased;
+  letter-spacing: 0.005em;
+}
 
-  /* The reminder window is frameless and transparent; only its card is painted. */
-  .role-toast body {
-    background: transparent;
-  }
+::selection {
+  background: hsl(var(--primary) / 0.22);
+}
 
-  ::selection {
-    background: hsl(var(--primary) / 0.25);
-  }
+/* ---------------------------------------------------------------------------
+ * Frameless reminder window: every layer must be transparent, otherwise the
+ * WebView2 canvas paints a white rectangle around the card.
+ * ------------------------------------------------------------------------- */
+html.role-toast,
+html.role-toast body,
+html.role-toast #root {
+  background: transparent !important;
+  background-color: transparent !important;
+  border: 0 !important;
+  outline: 0 !important;
+  box-shadow: none !important;
+  color-scheme: dark;
+}
 
-  /* Quiet scrollbars: the content should read as a document, not a scroller. */
-  * {
-    scrollbar-width: thin;
-    scrollbar-color: hsl(var(--muted-foreground) / 0.35) transparent;
-  }
-  ::-webkit-scrollbar {
-    width: 8px;
-    height: 8px;
-  }
-  ::-webkit-scrollbar-thumb {
-    background: hsl(var(--muted-foreground) / 0.28);
-    border-radius: 999px;
-    border: 2px solid transparent;
-    background-clip: content-box;
-  }
-  ::-webkit-scrollbar-track {
-    background: transparent;
-  }
+html.role-toast {
+  overflow: hidden;
+}
 
-  /* App backdrop: a faint teal glow so the surface is not flat, plus a fine grid. */
-  .app-backdrop {
-    background:
-      radial-gradient(900px 420px at 8% -8%, hsl(var(--glow) / 0.12), transparent 62%),
-      radial-gradient(700px 380px at 108% 2%, hsl(var(--recall) / 0.07), transparent 60%),
-      hsl(var(--background));
-  }
+/* Neutral scrollbars: thin square thumbs, no decoration. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: hsl(var(--muted-foreground) / 0.4) transparent;
+}
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-thumb {
+  background: hsl(var(--muted-foreground) / 0.35);
+  border-radius: 0;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
 
-  .surface {
-    @apply rounded-xl border border-border bg-card;
-    box-shadow:
-      0 1px 2px hsl(220 14% 10% / 0.04),
-      0 8px 24px -16px hsl(220 14% 10% / 0.18);
-  }
+/* ---------------------------------------------------------------------------
+ * Swiss grid shell
+ * ------------------------------------------------------------------------- */
+.app-backdrop {
+  background-color: hsl(var(--background));
+  /* A quiet 32px module grid: structure, not decoration. */
+  background-image:
+    linear-gradient(to right, hsl(var(--grid-line) / 0.35) 1px, transparent 1px),
+    linear-gradient(to bottom, hsl(var(--grid-line) / 0.35) 1px, transparent 1px);
+  background-size: 32px 32px;
+  background-position: -1px -1px;
+}
 
-  .dark .surface {
-    box-shadow:
-      0 1px 2px hsl(0 0% 0% / 0.4),
-      0 12px 32px -20px hsl(0 0% 0% / 0.7);
-  }
+.dark .app-backdrop {
+  background-image:
+    linear-gradient(to right, hsl(var(--grid-line) / 0.28) 1px, transparent 1px),
+    linear-gradient(to bottom, hsl(var(--grid-line) / 0.28) 1px, transparent 1px);
+}
 
-  .chrome {
-    @apply border-b border-border/80 bg-card/75 backdrop-blur-md;
-  }
+.app-shell {
+  display: grid;
+  grid-template-columns: 224px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) 32px;
+  height: 100%;
+}
 
-  /* The quoted original text inside a recall card. */
-  .quoted {
-    background: hsl(var(--recall-soft));
-    border-inline-start: 3px solid hsl(var(--recall) / 0.75);
-  }
+.app-sidebar {
+  grid-column: 1;
+  grid-row: 1;
+  border-right: 1px solid hsl(var(--border));
+  background: hsl(var(--card) / 0.72);
+}
 
-  /* Small icon button used for hover actions on cards. */
-  .icon-action {
-    @apply inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&_svg]:h-3.5 [&_svg]:w-3.5;
-  }
+.app-content {
+  grid-column: 2;
+  grid-row: 1;
+  min-width: 0;
+  overflow-y: auto;
+}
 
-  .dot {
-    @apply inline-block h-2 w-2 shrink-0 rounded-full;
-  }
+.app-statusbar {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  border-top: 1px solid hsl(var(--border));
+  background: hsl(var(--card));
+}
 
-  .dot-live {
-    box-shadow: 0 0 0 0 hsl(var(--primary) / 0.55);
-    animation: dot-ring 2.4s ease-out infinite;
-  }
+.surface {
+  @apply border border-border bg-card;
+  border-radius: 0;
+  box-shadow: none;
+}
 
-  .line-clamp-2 {
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
+.chrome {
+  @apply border-b border-border bg-card;
+  backdrop-filter: none;
+}
+
+/* The quoted original text: a single red rule, nothing else. */
+.quoted {
+  background: hsl(var(--recall-soft));
+  border-inline-start: 2px solid hsl(var(--recall));
+  border-radius: 0;
+}
+
+.icon-action {
+  @apply inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-none text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&_svg]:h-3.5 [&_svg]:w-3.5;
+}
+
+.dot {
+  @apply inline-block h-2 w-2 shrink-0 rounded-none;
+}
+
+.dot-live {
+  background: hsl(var(--primary));
+  animation: dot-blink 2.4s steps(1, end) infinite;
+}
+
+.line-clamp-2 {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* Typographic helpers */
+.eyebrow {
+  @apply text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground;
+}
+
+.rule-label {
+  @apply flex items-center gap-3 text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground;
+}
+.rule-label::after {
+  content: "";
+  height: 1px;
+  flex: 1;
+  background: hsl(var(--border));
+}
+
+.metric {
+  @apply font-mono text-[13px] font-medium tabular-nums text-foreground;
+}
+
+@keyframes dot-blink {
+  0%, 60% { opacity: 1; }
+  61%, 100% { opacity: 0.25; }
+}
+
+/* User-collapsed rail: same compact presentation as a narrow window. */
+.app-shell.is-collapsed {
+  grid-template-columns: 64px minmax(0, 1fr);
+}
+.app-shell.is-collapsed .app-sidebar .nav-label,
+.app-shell.is-collapsed .app-sidebar .brand-text,
+.app-shell.is-collapsed .app-sidebar .sidebar-foot,
+.app-shell.is-collapsed .app-sidebar .nav-eyebrow,
+.app-shell.is-collapsed .app-sidebar .nav-index {
+  display: none;
+}
+.app-shell.is-collapsed .app-sidebar > :first-child {
+  padding-left: 0;
+  padding-right: 0;
+  justify-content: center;
+}
+.app-shell.is-collapsed .app-sidebar nav button {
+  position: relative;
+  justify-content: center;
+  gap: 0;
+  padding: 0;
+}
+.app-shell.is-collapsed .app-sidebar .nav-badge {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  margin: 0;
+  min-width: 14px;
+  height: 14px;
+  font-size: 9px;
+}
+/* The logo is the collapse control: the icon swaps in only on hover. */
+.brand-toggle .logo-mark {
+  opacity: 1;
+}
+.brand-toggle:hover .logo-mark {
+  opacity: 0;
+}
+.brand-toggle .collapse-icon {
+  display: none;
+}
+.brand-toggle:hover .collapse-icon {
+  display: inline-flex;
+}
+
+/* Responsive: fold the grid down rather than overflow. */
+@media (max-width: 900px) {
+  .app-shell {
+    grid-template-columns: 64px minmax(0, 1fr);
+  }
+  .app-sidebar .nav-label,
+  .app-sidebar .brand-text,
+  .app-sidebar .sidebar-foot,
+  .app-sidebar .nav-eyebrow,
+  .app-sidebar .nav-index {
+    display: none;
+  }
+  .app-sidebar > :first-child {
+    padding-left: 0;
+    padding-right: 0;
+    justify-content: center;
+  }
+  .app-sidebar nav button {
+    position: relative;
+    justify-content: center;
+    gap: 0;
+    padding: 0;
+  }
+  .app-sidebar .nav-badge {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    margin: 0;
+    min-width: 14px;
+    height: 14px;
+    font-size: 9px;
+  }
+}
+
+@media (max-width: 640px) {
+  .app-shell {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 48px minmax(0, 1fr) 32px;
+  }
+  .app-sidebar {
+    grid-column: 1;
+    grid-row: 1;
+    flex-direction: row;
+    align-items: center;
+    gap: 4px;
     overflow: hidden;
+    padding: 0 8px;
+    border-right: 0;
+    border-bottom: 1px solid hsl(var(--border));
   }
-
-@keyframes dot-ring {
-  0% {
-    box-shadow: 0 0 0 0 hsl(var(--primary) / 0.5);
+  .app-sidebar > :first-child {
+    border-bottom: 0;
+    padding: 0;
   }
-  70%,
-  100% {
-    box-shadow: 0 0 0 7px hsl(var(--primary) / 0);
+  .app-sidebar nav {
+    flex-direction: row;
+    height: 100%;
+    margin-left: auto;
+  }
+  .app-sidebar nav button {
+    width: 44px;
+    height: 48px;
+    border-left: 0;
+    border-bottom: 2px solid transparent;
+  }
+  .app-sidebar nav button[aria-current="page"] {
+    border-bottom-color: hsl(var(--primary));
+  }
+  .app-content {
+    grid-column: 1;
+    grid-row: 2;
+  }
+  .app-statusbar {
+    grid-column: 1;
+    grid-row: 3;
+  }
+  /* On a phone-width window the rail is a top strip; collapsing is irrelevant. */
+  .app-shell.is-collapsed {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 48px minmax(0, 1fr) 32px;
+  }
+  .app-shell.is-collapsed .app-sidebar {
+    grid-column: 1;
+    grid-row: 1;
+    flex-direction: row;
+    align-items: center;
+    gap: 4px;
+    overflow: hidden;
+    padding: 0 8px;
+    border-right: 0;
+    border-bottom: 1px solid hsl(var(--border));
+  }
+  .app-shell.is-collapsed .app-content {
+    grid-column: 1;
+    grid-row: 2;
+  }
+  .app-shell.is-collapsed .app-statusbar {
+    grid-column: 1;
+    grid-row: 3;
+  }
+  /* The rail is a top strip here, so collapsing makes no sense. */
+  .brand-toggle {
+    pointer-events: none;
+  }
+  .brand-toggle:hover .logo-mark {
+    opacity: 1;
+  }
+  .brand-toggle:hover .collapse-icon {
+    display: none;
   }
 }
 

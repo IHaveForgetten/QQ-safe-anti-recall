@@ -5,7 +5,7 @@ use std::sync::{Mutex, OnceLock};
 use std::thread;
 use std::time::Duration;
 
-use qqplus_core::model::RecallEvent;
+use qq_safe_anti_recall_core::model::RecallEvent;
 use tauri::{
     AppHandle, Emitter, Manager, PhysicalPosition, Position, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder, Wry,
@@ -65,6 +65,9 @@ pub fn show(app: &AppHandle<Wry>, recall: &RecallEvent, show_text: bool) {
         },
     };
     place(app, &window);
+    // Tauri's undecorated windows default to a shadow that draws a 1px white
+    // border on Windows. Keep the edge perfectly clean.
+    let _ = window.set_shadow(false);
     let _ = window.show();
 
     // A freshly created WebView has not registered its listener yet; the card
@@ -93,10 +96,11 @@ pub fn hide(window: &WebviewWindow<Wry>) {
 
 fn create(app: &AppHandle<Wry>) -> Option<WebviewWindow<Wry>> {
     match WebviewWindowBuilder::new(app, TOAST_LABEL, WebviewUrl::App("index.html?window=toast".into()))
-        .title("QQ-plus 提醒")
+        .title("QQ-safe-anti-recall 提醒")
         .inner_size(WIDTH, HEIGHT)
         .decorations(false)
         .transparent(true)
+        .shadow(false)
         .always_on_top(true)
         .skip_taskbar(true)
         .resizable(false)

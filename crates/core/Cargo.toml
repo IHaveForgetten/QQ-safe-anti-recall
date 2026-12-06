@@ -1,9 +1,9 @@
 [package]
-name = "qqplus-core"
+name = "qq-safe-anti-recall-core"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Read-only NTQQ message snapshot core for QQ-plus"
+description = "Read-only NTQQ message snapshot core for QQ-safe-anti-recall"
 
 [features]
 default = []

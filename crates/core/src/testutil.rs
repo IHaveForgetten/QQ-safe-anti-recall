@@ -134,13 +134,29 @@ pub fn text_body_with_id(text: &str, id: i64) -> Vec<u8> {
     body
 }
 
-/// A one-segment image message, as `revoke_body` embeds it.
+/// A bare image segment, as `revoke_body` embeds it.
 pub fn image_body(file_name: &str, id: i64) -> Vec<u8> {
     let mut seg = Vec::new();
     crate::proto::encode::f_varint(45001, id, &mut seg);
     crate::proto::encode::f_varint(45002, 2, &mut seg);
     crate::proto::encode::f_bytes(45402, file_name.as_bytes(), &mut seg);
     seg
+}
+
+/// A whole message body (`40800` wrapper) holding one image segment.
+pub fn image_message_body(file_name: &str, id: i64) -> Vec<u8> {
+    let mut body = Vec::new();
+    crate::proto::encode::f_bytes(40800, &image_body(file_name, id), &mut body);
+    body
+}
+
+/// One message row carrying several pictures, as QQ sends a multi-image pick.
+pub fn multi_image_body(file_names: &[&str], first_id: i64) -> Vec<u8> {
+    let mut body = Vec::new();
+    for (index, name) in file_names.iter().enumerate() {
+        crate::proto::encode::f_bytes(40800, &image_body(name, first_id + index as i64), &mut body);
+    }
+    body
 }
 
 /// A revoke notice as laid out on QQ 9.9.36: a gray tip with who revoked in

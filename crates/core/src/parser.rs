@@ -337,10 +337,14 @@ impl Segment {
                 file_name: file_name.clone(),
                 local_path: local_path.clone(),
             },
-            Segment::Video { file_name } => RecalledContent::Video { file_name: file_name.clone() },
+            Segment::Video { file_name } => RecalledContent::Video {
+                file_name: file_name.clone(),
+                local_path: None,
+            },
             Segment::File { file_name, size } => RecalledContent::File {
                 file_name: file_name.clone(),
                 size: *size,
+                local_path: None,
             },
             Segment::Sticker { label } => RecalledContent::Sticker { label: label.clone() },
             Segment::Voice { .. } => RecalledContent::Other { label: "[语音消息]".into() },
@@ -551,7 +555,10 @@ mod tests {
     fn media_content_summary() {
         let bytes = body(&[seg(&[varint(C_TYPE, T_FILE), text(C_FILE_NAME, "x.zip"), varint(C_FILE_SIZE, 9)])]);
         let m = parse_row("10001", &table_info(), &row_with(&[("40800", Cell::Blob(bytes))]));
-        assert_eq!(m.to_content(), RecalledContent::File { file_name: Some("x.zip".into()), size: Some(9) });
+        assert_eq!(
+            m.to_content(),
+            RecalledContent::File { file_name: Some("x.zip".into()), size: Some(9), local_path: None }
+        );
     }
 
     #[test]

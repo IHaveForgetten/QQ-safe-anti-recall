@@ -7,6 +7,13 @@ version = "0.1.0"
 edition = "2021"
 license = "MIT"
 
+# `cargo check` / tests run in the dev profile. Full debug info here used to
+# produce a ~1 GB staticlib plus several hundred MB of PDB copies, taking
+# target/debug to ~8 GB. Keep symbols off and skip incremental caches.
+[profile.dev]
+debug = 0
+incremental = false
+
 [profile.release]
 codegen-units = 1
 lto = true

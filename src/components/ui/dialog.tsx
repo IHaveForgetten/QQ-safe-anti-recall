@@ -12,11 +12,11 @@ const DialogContent = React.forwardRef<
   React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content>
 >(({ className, children, ...props }, ref) => (
   <DialogPrimitive.Portal>
-    <DialogPrimitive.Overlay className="fixed inset-0 z-40 bg-black/50 backdrop-blur-[2px] animate-in fade-in-0" />
+    <DialogPrimitive.Overlay className="fixed inset-0 z-40 bg-black/55 animate-in fade-in-0" />
     <DialogPrimitive.Content
       ref={ref}
       className={cn(
-        "fixed left-1/2 top-1/2 z-50 grid w-[92%] max-w-md -translate-x-1/2 -translate-y-1/2 gap-4 rounded-xl border border-border bg-card p-6 shadow-2xl duration-200 animate-in fade-in-0 zoom-in-95",
+        "fixed left-1/2 top-1/2 z-50 grid w-[92%] max-w-md -translate-x-1/2 -translate-y-1/2 gap-4 border border-border bg-card p-6 duration-150 animate-in fade-in-0",
         className,
       )}
       {...props}

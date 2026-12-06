@@ -1,0 +1,32 @@
+[
+  {
+    "shot": "shot_06_settings_launcher",
+    "t": 0.467,
+    "kind": "click",
+    "detail": "d => [...d.querySelectorAll('nav button'"
+  },
+  {
+    "shot": "shot_06_settings_launcher",
+    "t": 3.1,
+    "kind": "click",
+    "detail": "d => [...d.querySelectorAll('nav button'"
+  },
+  {
+    "shot": "shot_06_settings_launcher",
+    "t": 4.033,
+    "kind": "click",
+    "detail": "d => [...d.querySelectorAll('button')].f"
+  },
+  {
+    "shot": "shot_06_settings_launcher",
+    "t": 4.5,
+    "kind": "chime",
+    "detail": "launcher_installed"
+  },
+  {
+    "shot": "shot_06_settings_launcher",
+    "t": 5.867,
+    "kind": "click",
+    "detail": "d => [...d.querySelectorAll('nav button'"
+  }
+]

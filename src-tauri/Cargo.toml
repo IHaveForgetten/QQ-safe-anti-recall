@@ -1,20 +1,22 @@
 [package]
-name = "qqplus"
+name = "qq-safe-anti-recall"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "QQ-plus desktop shell (Tauri)"
-default-run = "qqplus"
+description = "QQ-safe-anti-recall desktop shell (Tauri)"
+default-run = "qq-safe-anti-recall"
 
 [lib]
-name = "qqplus_lib"
-crate-type = ["staticlib", "cdylib", "rlib"]
+name = "qq_safe_anti_recall_lib"
+# Desktop only needs the rlib for src/main.rs. staticlib/cdylib are mobile
+# template leftovers; on Windows they produced a ~1 GB .lib plus duplicates.
+crate-type = ["rlib"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-qqplus-core = { path = "../crates/core" }
+qq-safe-anti-recall-core = { path = "../crates/core" }
 tauri = { version = "2", features = ["tray-icon", "image-png"] }
 tauri-plugin-single-instance = "2"
 tauri-plugin-autostart = "2"

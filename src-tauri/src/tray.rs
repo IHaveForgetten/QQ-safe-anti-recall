@@ -1,6 +1,6 @@
 //! System tray icon and its menu.
 
-use qqplus_core::{model::AppStatus, monitor::Command};
+use qq_safe_anti_recall_core::{model::AppStatus, monitor::Command};
 use tauri::{
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
@@ -9,7 +9,7 @@ use tauri::{
 
 use crate::state::AppState;
 
-const TRAY_ID: &str = "qqplus-tray";
+const TRAY_ID: &str = "qq-safe-anti-recall-tray";
 
 pub fn create(app: &AppHandle<Wry>) -> tauri::Result<()> {
     let show = MenuItem::with_id(app, "show", "显示主窗口", true, None::<&str>)?;
@@ -24,7 +24,7 @@ pub fn create(app: &AppHandle<Wry>) -> tauri::Result<()> {
         .icon(icon)
         .menu(&menu)
         .show_menu_on_left_click(false)
-        .tooltip("QQ-plus · 正在启动…")
+        .tooltip("QQ-safe-anti-recall · 正在启动…")
         .on_menu_event(|app, event| match event.id.as_ref() {
             "show" => show_main(app),
             "toggle" => {
@@ -59,7 +59,7 @@ pub fn show_main(app: &AppHandle<Wry>) {
 
 pub fn set_tooltip(app: &AppHandle<Wry>, status: &AppStatus) {
     let detail = status.message.clone().unwrap_or_default();
-    let text = format!("QQ-plus · {detail}");
+    let text = format!("QQ-safe-anti-recall · {detail}");
     if let Some(tray) = app.tray_by_id(TRAY_ID) {
         let _ = tray.set_tooltip(Some(text));
     }

@@ -15,7 +15,7 @@ use crate::model::SessionKind;
 
 /// Columns worth reading into the archive, when present.
 pub const KNOWN_COLUMNS: &[&str] = &[
-    "40001", "40011", "40012", "40013", "40020", "40021", "40030", "40033", "40050", "40093",
+    "40001", "40011", "40012", "40013", "40020", "40021", "40027", "40030", "40033", "40050", "40093",
     "40800",
 ];
 pub const MAX_WINDOW: usize = 20_000;
@@ -333,6 +333,20 @@ fn select_list(table: &TableInfo, with_cursor: bool) -> String {
     format!("rowid AS __key, {prefix}{list}")
 }
 
+/// Same projection as `select_list`, but qualified for a joined query.
+fn select_list_as(table: &TableInfo, with_cursor: bool, alias: &str) -> String {
+    let cols = selected_columns(table);
+    let list = cols
+        .iter()
+        .map(|c| format!("{alias}.{} AS {}", q(c), q(c)))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let prefix = with_cursor
+        .then(|| format!("{alias}.{} AS __cursor, ", q(CURSOR_COLUMN)))
+        .unwrap_or_default();
+    format!("{alias}.rowid AS __key, {prefix}{list}")
+}
+
 /// All conversation keys of a table. `DISTINCT` on the leading index column is
 /// an index scan: a few millisecond even for hundreds of thousands of rows.
 pub fn conversation_keys(conn: &Connection, table: &TableInfo) -> CoreResult<Vec<i64>> {
@@ -379,21 +393,223 @@ fn conversation_where(key: i64) -> String {
 
 /// Newest rows of one conversation, largest cursor first.
 pub fn conversation_tail(conn: &Connection, table: &TableInfo, key: i64, limit: usize) -> CoreResult<Vec<RawRow>> {
-    let sql = format!(
-        "SELECT {} FROM {} WHERE {} ORDER BY {} DESC LIMIT ?2",
-        select_list(table, true), q(&table.name), conversation_where(key), q(CURSOR_COLUMN)
-    );
-    collect_rows(conn, &sql, rusqlite::params![key, limit.clamp(1, MAX_WINDOW) as i64], table)
+    let limit = limit.clamp(1, MAX_WINDOW) as i64;
+    if key == 0 {
+        // `IS NULL` can use the composite index; COALESCE(40027, 0) forces a
+        // full table scan on every poll.
+        let sql = format!(
+            "SELECT {} FROM {} WHERE {} IS NULL ORDER BY {} DESC LIMIT ?1",
+            select_list(table, true), q(&table.name), q(CONVERSATION_COLUMN), q(CURSOR_COLUMN)
+        );
+        collect_rows(conn, &sql, rusqlite::params![limit], table)
+    } else {
+        let sql = format!(
+            "SELECT {} FROM {} WHERE {} ORDER BY {} DESC LIMIT ?2",
+            select_list(table, true), q(&table.name), conversation_where(key), q(CURSOR_COLUMN)
+        );
+        collect_rows(conn, &sql, rusqlite::params![key, limit], table)
+    }
 }
 
 /// Rows of one conversation that arrived after `after`, oldest first.
-/// Only new rows are read; the index on (40027, 40058) makes this an index seek.
+/// Only new rows are read; the index on (40027, 40003) makes this an index seek.
 pub fn conversation_since(conn: &Connection, table: &TableInfo, key: i64, after: i64, limit: usize) -> CoreResult<Vec<RawRow>> {
+    let limit = limit.clamp(1, MAX_WINDOW) as i64;
+    if key == 0 {
+        let sql = format!(
+            "SELECT {} FROM {} WHERE {} IS NULL AND {} > ?1 ORDER BY {} ASC LIMIT ?2",
+            select_list(table, true), q(&table.name), q(CONVERSATION_COLUMN), q(CURSOR_COLUMN), q(CURSOR_COLUMN)
+        );
+        collect_rows(conn, &sql, rusqlite::params![after, limit], table)
+    } else {
+        let sql = format!(
+            "SELECT {} FROM {} WHERE {} AND {} > ?2 ORDER BY {} ASC LIMIT ?3",
+            select_list(table, true), q(&table.name), conversation_where(key), q(CURSOR_COLUMN), q(CURSOR_COLUMN)
+        );
+        collect_rows(conn, &sql, rusqlite::params![key, after, limit], table)
+    }
+}
+
+/// One column as text, whatever its storage class.
+fn cell_text(row: &rusqlite::Row, index: usize) -> rusqlite::Result<String> {
+    Ok(match to_cell(row.get::<_, Value>(index)?) {
+        Cell::Text(s) => s,
+        Cell::Int(n) => n.to_string(),
+        _ => String::new(),
+    })
+}
+
+/// The names QQ itself keeps for its recent conversations, keyed by the `40021`
+/// session id (a peer uid for a private chat, the group number for a group).
+/// `40094` is the name shown in the chat list, `40093` the nickname and `40095`
+/// an alias, so all three are returned and a search can match any of them.
+/// Builds without this table simply yield nothing.
+pub fn recent_contact_names(conn: &Connection) -> CoreResult<std::collections::HashMap<String, Vec<String>>> {
+    let mut out: std::collections::HashMap<String, Vec<String>> = std::collections::HashMap::new();
+    if conn.prepare("SELECT 1 FROM recent_contact_v3_table LIMIT 0").is_err() {
+        return Ok(out);
+    }
+    let Ok(mut stmt) = conn.prepare("SELECT \"40021\", \"40094\", \"40093\", \"40095\" FROM recent_contact_v3_table") else {
+        return Ok(out);
+    };
+    let Ok(rows) = stmt.query_map([], |r| Ok((cell_text(r, 0)?, cell_text(r, 1)?, cell_text(r, 2)?, cell_text(r, 3)?))) else {
+        return Ok(out);
+    };
+    for (id, shown, nick, alias) in rows.flatten() {
+        if id.is_empty() {
+            continue;
+        }
+        let entry = out.entry(id).or_default();
+        for candidate in [shown, nick, alias] {
+            let name = candidate.trim();
+            if !name.is_empty() && !entry.iter().any(|n| n == name) {
+                entry.push(name.to_string());
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// One conversation as the settings picker needs it.
+#[derive(Debug, Clone)]
+pub struct ConversationActivity {
+    /// The `40027` key the per-conversation cursor groups by.
+    pub key: i64,
+    /// The `40021` session id stored with every archived row.
+    pub session_id: String,
+    /// The `40030` session number: the other party's QQ number in a private
+    /// chat, empty for a group.
+    pub number: String,
+    pub last_at: Option<i64>,
+    pub rows: i64,
+}
+
+/// Every conversation of a table with its session id, newest timestamp and row
+/// count. One grouped index scan; no row is decoded.
+pub fn conversation_activity(conn: &Connection, table: &TableInfo) -> CoreResult<Vec<ConversationActivity>> {
+    let has = |name: &str| table.columns.iter().any(|c| c.name == name);
+    if !has(CONVERSATION_COLUMN) {
+        return Ok(Vec::new());
+    }
+    let column_or_empty = |name: &str| if has(name) { q(name) } else { "''".to_string() };
+    let session = column_or_empty(crate::parser::COL_SESSION_ID);
+    let number = column_or_empty(crate::parser::COL_SESSION_NUMBER);
+    let time = if has(TIME_COLUMN) { format!("max({})", q(TIME_COLUMN)) } else { "NULL".to_string() };
     let sql = format!(
-        "SELECT {} FROM {} WHERE {} AND {} > ?2 ORDER BY {} ASC LIMIT ?3",
-        select_list(table, true), q(&table.name), conversation_where(key), q(CURSOR_COLUMN), q(CURSOR_COLUMN)
+        "SELECT {conv}, {session}, {number}, {time}, count(*) FROM {table} WHERE {conv} IS NOT NULL GROUP BY {conv}, {session}, {number}",
+        conv = q(CONVERSATION_COLUMN),
+        session = session,
+        number = number,
+        time = time,
+        table = q(&table.name),
     );
-    collect_rows(conn, &sql, rusqlite::params![key, after, limit.clamp(1, MAX_WINDOW) as i64], table)
+    let mut stmt = conn
+        .prepare(&sql)
+        .map_err(|e| CoreError::Schema(format!("读取表 {} 的会话失败：{e}", table.name)))?;
+    let rows = stmt
+        .query_map([], |r| {
+            Ok(ConversationActivity {
+                key: r.get::<_, i64>(0)?,
+                session_id: cell_text(r, 1)?,
+                number: cell_text(r, 2)?,
+                last_at: to_cell(r.get::<_, Value>(3)?).as_i64(),
+                rows: r.get::<_, i64>(4)?,
+            })
+        })
+        .map_err(|e| CoreError::Schema(format!("读取表 {} 的会话失败：{e}", table.name)))?;
+    rows.collect::<Result<Vec<_>, _>>()
+        .map_err(|e| CoreError::Schema(format!("读取表 {} 的会话失败：{e}", table.name)))
+}
+
+/// Display name carried by the newest incoming message of every conversation
+/// (`40093`). QQ's message tables hold no roster, so this is the only name a
+/// picker can show; conversations whose newest messages are all outgoing, or
+/// that carry no card at all, simply have none.
+pub fn conversation_names(conn: &Connection, table: &TableInfo) -> CoreResult<std::collections::HashMap<i64, String>> {
+    let has = |name: &str| table.columns.iter().any(|c| c.name == name);
+    if !(has(CONVERSATION_COLUMN)
+        && has(CURSOR_COLUMN)
+        && has(crate::parser::COL_SENDER_CARD)
+        && has(crate::parser::COL_DIRECTION))
+    {
+        return Ok(std::collections::HashMap::new());
+    }
+    let sql = format!(
+        "SELECT conv, card FROM (
+             SELECT {conv} AS conv, {card} AS card,
+                    ROW_NUMBER() OVER (PARTITION BY {conv} ORDER BY {cursor} DESC) AS rn
+             FROM {table}
+             WHERE {conv} IS NOT NULL AND {card} IS NOT NULL AND COALESCE({direction}, 0) != 1
+         ) WHERE rn = 1",
+        conv = q(CONVERSATION_COLUMN),
+        card = q(crate::parser::COL_SENDER_CARD),
+        cursor = q(CURSOR_COLUMN),
+        direction = q(crate::parser::COL_DIRECTION),
+        table = q(&table.name),
+    );
+    let mut stmt = conn
+        .prepare(&sql)
+        .map_err(|e| CoreError::Schema(format!("读取表 {} 的会话失败：{e}", table.name)))?;
+    let rows = stmt
+        .query_map([], |r| {
+            let card = match to_cell(r.get::<_, Value>(1)?) {
+                Cell::Text(s) => s,
+                Cell::Int(i) => i.to_string(),
+                _ => String::new(),
+            };
+            Ok((r.get::<_, i64>(0)?, card))
+        })
+        .map_err(|e| CoreError::Schema(format!("读取表 {} 的会话失败：{e}", table.name)))?;
+    let mut out = std::collections::HashMap::new();
+    for row in rows {
+        let (key, card) = row.map_err(|e| CoreError::Schema(format!("读取表 {} 的会话失败：{e}", table.name)))?;
+        if !card.trim().is_empty() {
+            out.insert(key, card);
+        }
+    }
+    Ok(out)
+}
+
+/// New rows for many conversations in one statement.
+///
+/// Calling `conversation_since` once per conversation makes SQLite prepare and
+/// seek hundreds of little statements on every poll. A JSON1 table-valued list
+/// turns the same work into one indexed join; `ROW_NUMBER` keeps the existing
+/// per-conversation cap without starving busy chats.
+pub fn conversations_since(
+    conn: &Connection,
+    table: &TableInfo,
+    wanted: &[(i64, i64)],
+    limit: usize,
+) -> CoreResult<Vec<RawRow>> {
+    if wanted.is_empty() {
+        return Ok(Vec::new());
+    }
+    let json = format!(
+        "[{}]",
+        wanted
+            .iter()
+            .map(|(key, after)| format!("[{key},{after}]"))
+            .collect::<Vec<_>>()
+            .join(",")
+    );
+    let list = select_list_as(table, true, "t");
+    let sql = format!(
+        "WITH wanted(k, after) AS (
+             SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?1)
+           ), ranked AS (
+             SELECT {list},
+                    ROW_NUMBER() OVER (PARTITION BY t.{conv} ORDER BY t.{cursor}) AS __rn
+             FROM {table} t
+             JOIN wanted w ON t.{conv} = w.k
+             WHERE t.{cursor} > w.after
+           )
+           SELECT * FROM ranked WHERE __rn <= ?2 ORDER BY {conv}, {cursor}",
+        conv = q(CONVERSATION_COLUMN),
+        cursor = q(CURSOR_COLUMN),
+        table = q(&table.name),
+    );
+    collect_rows(conn, &sql, rusqlite::params![json, limit.clamp(1, MAX_WINDOW) as i64], table)
 }
 
 /// Rows that are still present, by rowid. Used to tell a deleted row from one
@@ -446,6 +662,19 @@ pub fn time_window(conn: &Connection, table: &TableInfo, limit: usize) -> CoreRe
         select_list(table, false), q(&table.name), q(TIME_COLUMN)
     );
     collect_rows(conn, &sql, rusqlite::params![limit.clamp(1, MAX_WINDOW) as i64], table)
+}
+
+/// Every row of a message table, paged in stable rowid order.
+///
+/// The archive only keeps a small window for revoke detection, so a full chat
+/// export has to read the snapshot itself — including history the monitor never
+/// archived. Callers walk `offset` until a short page comes back.
+pub fn all_rows(conn: &Connection, table: &TableInfo, limit: usize, offset: usize) -> CoreResult<Vec<RawRow>> {
+    let sql = format!(
+        "SELECT {} FROM {} ORDER BY rowid ASC LIMIT ?1 OFFSET ?2",
+        select_list(table, false), q(&table.name)
+    );
+    collect_rows(conn, &sql, rusqlite::params![limit.clamp(1, MAX_WINDOW) as i64, offset as i64], table)
 }
 
 #[cfg(test)]
@@ -510,6 +739,46 @@ mod tests {
         assert!(rows[1].cells.get("40800").is_none() || matches!(rows[1].cells.get("40800"), Some(Cell::Null)));
         assert!(rows[0].cells.get("junk").is_none());
         assert_eq!(max_key(&c, "group_msg_table", "rowid"), Some(3));
+    }
+
+    #[test]
+    fn many_conversations_are_read_in_one_indexed_join_with_a_per_chat_cap() {
+        let c = mem();
+        c.execute_batch(
+            r#"
+            CREATE TABLE group_msg_table (
+              "40001" INTEGER, "40011" INTEGER, "40027" INTEGER,
+              "40003" INTEGER, "40050" INTEGER, "40800" BLOB
+            );
+            CREATE INDEX group_msg_table_idx40027_40003 ON group_msg_table("40027", "40003");
+            INSERT INTO group_msg_table VALUES
+              (1, 2, 10, 1, 1000, x'01'),
+              (2, 2, 10, 2, 1001, x'02'),
+              (3, 2, 10, 3, 1002, x'03'),
+              (4, 2, 20, 1, 1003, x'04'),
+              (5, 2, 20, 2, 1004, x'05'),
+              (6, 2, 30, 1, 1005, x'06');
+            "#,
+        )
+        .unwrap();
+        let tables = discover(&c).unwrap();
+        let rows = conversations_since(&c, &tables[0], &[(10, 0), (20, 0), (30, 0)], 2).unwrap();
+        assert_eq!(rows.iter().map(|r| r.key).collect::<Vec<_>>(), vec![1, 2, 4, 5, 6]);
+        assert_eq!(rows[0].cells.get("40027").and_then(Cell::as_i64), Some(10));
+        assert_eq!(cursor_of(&rows[0]), Some(1));
+
+        let plan = c
+            .prepare(&format!(
+                "EXPLAIN QUERY PLAN SELECT * FROM {} WHERE \"40027\" = 10 AND \"40003\" > 0",
+                q(&tables[0].name)
+            ))
+            .unwrap()
+            .query_map([], |r| r.get::<_, String>(3))
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap()
+            .join(" | ");
+        assert!(plan.contains("INDEX"), "query must use the composite index: {plan}");
     }
 
     #[test]

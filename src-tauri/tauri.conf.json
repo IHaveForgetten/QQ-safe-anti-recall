@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "QQ-plus",
+  "productName": "QQ-safe-anti-recall",
   "version": "0.1.0",
-  "identifier": "com.qqplus.desktop",
+  "identifier": "com.qqsafe.antirecall.desktop",
   "build": {
     "devUrl": "http://localhost:1420",
     "beforeDevCommand": "npm run dev",
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "QQ-plus · 撤回消息留痕",
+        "title": "QQ-safe-anti-recall · 撤回消息留痕",
         "width": 960,
         "height": 640,
         "minWidth": 720,
@@ -25,7 +25,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; img-src 'self' asset: http://asset.localhost; style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src ipc: http://ipc.localhost",
+      "csp": "default-src 'self'; img-src 'self' data: asset: http://asset.localhost; style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src ipc: http://ipc.localhost",
       "capabilities": ["default"]
     },
     "withGlobalTauri": false
@@ -33,11 +33,11 @@
   "bundle": {
     "active": true,
     "targets": "nsis",
-    "publisher": "QQ-plus",
+    "publisher": "QQ-safe-anti-recall",
     "copyright": "MIT License",
     "category": "Utility",
     "shortDescription": "本机只读的 QQ 撤回消息留痕工具",
-    "longDescription": "QQ-plus 在本机被动读取 QQ 消息库，把被撤回的消息留存下来。不修改 QQ 文件、不注入进程、不联网。",
+    "longDescription": "QQ-safe-anti-recall 在本机被动读取 QQ 消息库，把被撤回的消息留存下来。不修改 QQ 文件、不注入进程、不联网。",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

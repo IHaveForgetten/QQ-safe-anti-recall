@@ -1,6 +1,6 @@
 /**
  * Typed contract with the Rust side. Field names mirror the serde output of
- * `qqplus-core` exactly (camelCase), so what the UI sees is what the core sends.
+ * `qq-safe-anti-recall-core` exactly (camelCase), so what the UI sees is what the core sends.
  */
 
 export type MonitorState = "idle" | "need_key" | "ready" | "monitoring" | "paused" | "error";
@@ -12,8 +12,8 @@ export type KeyForm = "raw_key_salt_sha1" | "raw_key_salt" | "raw_key_only" | "p
 export type RecalledContent =
   | { kind: "text"; text: string }
   | { kind: "image"; fileName: string | null; localPath: string | null }
-  | { kind: "video"; fileName: string | null }
-  | { kind: "file"; fileName: string | null; size: number | null }
+  | { kind: "video"; fileName: string | null; localPath: string | null }
+  | { kind: "file"; fileName: string | null; size: number | null; localPath: string | null }
   | { kind: "sticker"; label: string | null }
   | { kind: "other"; label: string }
   | { kind: "not_archived"; tipText: string | null };
@@ -111,8 +111,41 @@ export interface Settings {
   autostart: boolean;
   minimizeToTray: boolean;
   autoStartMonitor: boolean;
+  /** Close QQ-safe-anti-recall once QQ exits, even outside launcher mode. */
+  exitWithQq: boolean;
+  /** Which message kinds are archived and may become a revoke record. */
+  recordTypes: RecordTypes;
   enabledAccounts: string[];
+  /**
+   * Conversations to record, as `g:<group>` / `p:<qq>`. `null` records every
+   * conversation; a list records only what it names, and `[]` records nothing.
+   */
+  recordSessions: string[] | null;
   tencentFilesDir: string | null;
+}
+
+/** Per-type switches for what gets archived; all true by default. */
+export interface RecordTypes {
+  text: boolean;
+  image: boolean;
+  video: boolean;
+  pptx: boolean;
+  markdown: boolean;
+  otherFile: boolean;
+  sticker: boolean;
+  voice: boolean;
+  other: boolean;
+}
+
+/** State of the optional "QQ shortcut → QQ-safe-anti-recall" launcher. */
+export interface LauncherStatus {
+  launcherMode: boolean;
+  qqRunning: boolean;
+  qqCommand: string | null;
+  shortcut: string | null;
+  backup: string | null;
+  installed: boolean;
+  exe: string;
 }
 
 export interface AccountScan {
@@ -121,6 +154,23 @@ export interface AccountScan {
   outcome: ScanOutcome;
   form: KeyForm | null;
   detail: string | null;
+}
+
+/** File formats produced by the chat-record exporter. */
+export type ExportFormat = "md" | "txt" | "xlsx" | "html";
+
+/** `all` reads QQ's whole history; `recalls` only the revoke records. */
+export type ChatScope = "all" | "recalls";
+
+export interface ChatFilter {
+  scope: ChatScope;
+  kind?: SessionKind | null;
+  sessionId?: string | null;
+  query?: string | null;
+  /** Unix seconds; only messages at or after this time. */
+  since?: number | null;
+  /** `0` means no cap. */
+  limit?: number;
 }
 
 /** What the reminder window receives for each card. */
@@ -169,6 +219,30 @@ export interface Diagnostics {
   recentErrors: ErrorEntry[];
 }
 
+/** How far reading the conversation list has got. */
+export interface SessionProgress {
+  stage: string;
+  done: number;
+  total: number;
+}
+
+/** One conversation of a monitored account, as the "only record these people" picker shows it. */
+export interface SessionInfo {
+  account: string;
+  kind: SessionKind;
+  sessionId: string;
+  /** `g:<group>` / `p:<qq>` — what `Settings.recordSessions` stores. */
+  key: string;
+  /** QQ number of the other party in a private chat; null for a group. */
+  number: string | null;
+  /** The name QQ shows for this conversation (peer name or group name). */
+  name: string | null;
+  /** Nickname, alias and — for a group — the most recent speaker; all searchable. */
+  aliases: string[];
+  lastAt: number | null;
+  rows: number;
+}
+
 /** Everything the UI may ask the shell to do. Implemented by Tauri IPC or the preview bridge. */
 export interface Backend {
   getStatus(): Promise<AppStatus>;
@@ -194,6 +268,25 @@ export interface Backend {
   dismissToast(): Promise<void>;
   /** Notifications that arrived before the reminder view finished loading. */
   takeToast(): Promise<ToastPayload[]>;
+  /** Write the archived records to the exports directory; returns the file path. */
+  exportRecalls(format: ExportFormat, filter: RecallFilter | null): Promise<string>;
+  /** Export revoke records or the whole QQ chat history; returns the file path. */
+  exportChat(format: ExportFormat, filter: ChatFilter): Promise<string>;
+  /** Reveal the exports directory in Explorer. */
+  openExportDir(): Promise<void>;
+  /** A preserved image as a `data:` URL, for `<img src>`. Empty when missing. */
+  mediaData(path: string): Promise<string>;
+  /** Open a preserved attachment with its default application. */
+  openMediaFile(path: string): Promise<void>;
+  /** Conversations of the monitored accounts, for the "only record these people" picker. */
+  listSessions(onProgress?: (progress: SessionProgress) => void): Promise<SessionInfo[]>;
+  /** Keep the title bar and taskbar icon in step with the sidebar mark. */
+  setWindowIcon(dark: boolean): Promise<void>;
+  launcherStatus(): Promise<LauncherStatus>;
+  installLauncher(): Promise<LauncherStatus>;
+  restoreLauncher(): Promise<LauncherStatus>;
+  /** Start QQ on demand; returns what was launched. */
+  launchQqNow(): Promise<string>;
   /** This reminder is for the calling window only (used by the reminder window). */
   onToast(callback: (payload: ToastPayload) => void): () => void;
   /** A reminder was clicked; the main window should jump to this record. */
@@ -226,6 +319,19 @@ export const DEFAULT_SETTINGS: Settings = {
   autostart: false,
   minimizeToTray: true,
   autoStartMonitor: true,
+  exitWithQq: false,
+  recordTypes: {
+    text: true,
+    image: true,
+    video: true,
+    pptx: true,
+    markdown: true,
+    otherFile: true,
+    sticker: true,
+    voice: true,
+    other: true,
+  },
   enabledAccounts: [],
+  recordSessions: null,
   tencentFilesDir: null,
 };

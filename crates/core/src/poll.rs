@@ -24,11 +24,12 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-use crate::archive::{Archive, ArchivedMessage};
+use crate::archive::{content_text, Archive, ArchivedMessage, NewRecall};
 use crate::cipher::DbCredential;
 use crate::error::{CoreError, CoreResult};
-use crate::model::RecallEvent;
-use crate::parser::{self, ParsedMessage};
+use crate::media::MediaStore;
+use crate::model::{RecallEvent, RecalledContent, RecordTypes};
+use crate::parser::{self, ParsedMessage, Segment};
 use crate::schema::{self, RawRow, TableInfo};
 use crate::snapshot::{self, NtDbPaths, SnapshotPaths, SnapshotState};
 
@@ -121,10 +122,22 @@ pub struct AccountRuntime {
     snap_state: SnapshotState,
     tables: HashMap<String, TableState>,
     last_stamp: Option<SourceStamp>,
+    /// Copies of image / video / file bytes, kept before QQ can drop them.
+    media: MediaStore,
+    /// Which message kinds this account is allowed to archive and record.
+    pub record_types: RecordTypes,
+    /// Which conversations this account may record; `None` means all of them.
+    pub record_sessions: Option<Vec<String>>,
 }
 
 impl AccountRuntime {
-    pub fn new(info: crate::paths::AccountDb, snapshot: SnapshotPaths, credential: Option<DbCredential>) -> Self {
+    pub fn new(
+        info: crate::paths::AccountDb,
+        snapshot: SnapshotPaths,
+        credential: Option<DbCredential>,
+        app_root: &Path,
+    ) -> Self {
+        let media = MediaStore::new(app_root, &info.db);
         Self {
             info,
             snapshot,
@@ -133,6 +146,9 @@ impl AccountRuntime {
             snap_state: SnapshotState::default(),
             tables: HashMap::new(),
             last_stamp: None,
+            media,
+            record_types: RecordTypes::default(),
+            record_sessions: None,
         }
     }
 
@@ -151,7 +167,17 @@ pub struct PollReport {
     /// `(table, row key)` of rows that went away. They become recalls only
     /// after [`poll_account`] confirms them with `force_full`.
     pub gone: Vec<(String, i64)>,
+    /// Image bytes copied into the app's own media folder this round.
+    pub media_saved: usize,
     pub elapsed_ms: u64,
+    // Stage timings, kept separate so a slow check can be attributed instead
+    // of guessed at. They are milliseconds within this poll.
+    pub snapshot_ms: u64,
+    pub open_ms: u64,
+    pub rows_ms: u64,
+    pub archive_ms: u64,
+    pub gone_ms: u64,
+    pub tables_ms: u64,
 }
 
 /// Rows to archive. `context` is history kept on first sight: it is archived
@@ -167,8 +193,12 @@ struct NewRows {
 /// New rows of every conversation, oldest first. Also advances each
 /// conversation's cursor.
 fn cursor_rows(conn: &rusqlite::Connection, table: &TableInfo, state: &mut TableState) -> CoreResult<NewRows> {
-    let keys = schema::conversation_keys(conn, table)?;
+    let mut keys = schema::conversation_keys(conn, table)?;
+    keys.sort_unstable();
+    keys.dedup();
     let mut out = NewRows::default();
+    let mut wanted = Vec::new();
+    let mut null_key_after = None;
     for key in keys {
         let entry = state.conversations.entry(key).or_default();
         if !entry.primed {
@@ -184,15 +214,35 @@ fn cursor_rows(conn: &rusqlite::Connection, table: &TableInfo, state: &mut Table
             continue;
         }
         let after = entry.cursor.saturating_sub(CURSOR_BACKTRACK);
-        let candidates = schema::conversation_since(conn, table, key, after, MAX_NEW_ROWS)?;
-        for row in candidates {
-            entry.cursor = entry.cursor.max(schema::cursor_of(&row).unwrap_or(0));
-            if entry.seen.insert(row.key) {
-                out.fresh.push(row);
-            }
+        if key == 0 {
+            // COALESCE(40027, 0) cannot use the ordinary composite index.
+            null_key_after = Some(after);
+        } else {
+            wanted.push((key, after));
         }
-        if entry.seen.len() > SEEN_LIMIT {
-            entry.seen = schema::conversation_tail(conn, table, key, SEEN_LIMIT)?
+    }
+
+    // One indexed join for all normal conversations instead of one prepared
+    // statement and random page seek per conversation on every poll.
+    let mut candidates = schema::conversations_since(conn, table, &wanted, MAX_NEW_ROWS)?;
+    if let Some(after) = null_key_after {
+        candidates.extend(schema::conversation_since(conn, table, 0, after, MAX_NEW_ROWS)?);
+    }
+    for row in candidates {
+        let key = row
+            .cells
+            .get(schema::CONVERSATION_COLUMN)
+            .and_then(|cell| cell.as_i64())
+            .unwrap_or(0);
+        let entry = state.conversations.entry(key).or_default();
+        entry.cursor = entry.cursor.max(schema::cursor_of(&row).unwrap_or(0));
+        if entry.seen.insert(row.key) {
+            out.fresh.push(row);
+        }
+    }
+    for (key, entry) in &mut state.conversations {
+        if entry.primed && entry.seen.len() > SEEN_LIMIT {
+            entry.seen = schema::conversation_tail(conn, table, *key, SEEN_LIMIT)?
                 .iter()
                 .map(|r| r.key)
                 .collect();
@@ -217,6 +267,75 @@ fn legacy_rows(conn: &rusqlite::Connection, table: &TableInfo, state: &mut Table
     Ok(out)
 }
 
+/// Every attachment segment of one row. QQ packs a multi-image (or mixed
+/// image + file) send into a single row, but `messages.content` holds only one
+/// value, so the rest are persisted separately until a revoke needs them.
+fn media_contents(m: &ParsedMessage) -> Vec<RecalledContent> {
+    m.segments
+        .iter()
+        .filter_map(|s| match s {
+            Segment::Image { .. } | Segment::Video { .. } | Segment::File { .. } => Some(s.to_content()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Whether two segments describe the same attachment (the one already stored
+/// as the row's primary content).
+fn same_media(a: &RecalledContent, b: &RecalledContent) -> bool {
+    match (a, b) {
+        (RecalledContent::Image { file_name: x, .. }, RecalledContent::Image { file_name: y, .. })
+        | (RecalledContent::Video { file_name: x, .. }, RecalledContent::Video { file_name: y, .. })
+        | (RecalledContent::File { file_name: x, .. }, RecalledContent::File { file_name: y, .. }) => x == y,
+        _ => false,
+    }
+}
+
+/// A stable negative notice key, far from both real notice row keys and the
+/// `-row_key` keys used for vanished rows.
+fn extra_notice_key(row_key: i64, index: usize) -> i64 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in format!("{row_key}#{index}").bytes() {
+        hash ^= byte as u64;
+        hash = hash.wrapping_mul(0x0100_0000_01b3);
+    }
+    i64::MIN + (hash % 1_000_000_000_000) as i64
+}
+
+/// One extra recall per additional attachment stored for this row. The extras
+/// live in the archive, so they survive a restart between send and revoke.
+/// Preservation is retried here: QQ often writes the cache file a moment after
+/// the message row appears.
+fn extra_recalls(
+    base: &NewRecall,
+    account: &str,
+    table: &str,
+    row_key: i64,
+    archive: &Archive,
+    media: &mut MediaStore,
+    types: &RecordTypes,
+    report: &mut PollReport,
+) -> CoreResult<Vec<NewRecall>> {
+    let contents = archive.extra_media(account, table, row_key)?;
+    let mut out = Vec::new();
+    for (index, mut content) in contents.into_iter().enumerate() {
+        if !types.allows(&content) {
+            continue;
+        }
+        if media.preserve(&mut content) {
+            report.media_saved += 1;
+        }
+        let mut record = base.clone();
+        if let Some(m) = record.message.as_mut() {
+            m.content = content.clone();
+            m.text = content_text(&content);
+        }
+        record.notice_key = extra_notice_key(row_key, index);
+        out.push(record);
+    }
+    Ok(out)
+}
+
 /// Archived messages of this table whose row has disappeared or lost its body.
 ///
 /// A row that merely fell out of a window is still present in the table, so it
@@ -224,17 +343,16 @@ fn legacy_rows(conn: &rusqlite::Connection, table: &TableInfo, state: &mut Table
 fn disappeared(
     conn: &rusqlite::Connection,
     archive: &Archive,
+    account: &str,
     table: &TableInfo,
     now: i64,
 ) -> CoreResult<Vec<ArchivedMessage>> {
+    // Filters live in SQL: a poll used to load and deserialise thousands of
+    // unrelated rows for every table.
     let candidates: Vec<ArchivedMessage> = archive
-        .recent_messages(RECALL_SCAN)?
+        .recent_candidates(account, &table.name, now - RECALL_WINDOW, RECALL_SCAN)?
         .into_iter()
-        .filter(|m| {
-            m.src_table == table.name
-                && m.sent_at >= now - RECALL_WINDOW
-                && m.is_usable()
-        })
+        .filter(|m| m.is_usable())
         .collect();
     if candidates.is_empty() {
         return Ok(Vec::new());
@@ -254,6 +372,15 @@ fn disappeared(
         .collect())
 }
 
+/// Whether a conversation is on the user's list. Rows without a session id are
+/// QQ's own system rows and never match an explicit list.
+fn session_allowed(sessions: &Option<Vec<String>>, kind: crate::model::SessionKind, session_id: &str) -> bool {
+    match sessions {
+        None => true,
+        Some(list) => !session_id.is_empty() && list.iter().any(|s| s == &crate::model::session_key(kind, session_id)),
+    }
+}
+
 /// Handle one message table: archive new rows, act on notices, and report
 /// (or, on a forced pass, confirm) rows that went away.
 fn process_table(
@@ -262,25 +389,74 @@ fn process_table(
     table: &TableInfo,
     state: &mut TableState,
     archive: &Archive,
+    media: &mut MediaStore,
+    types: &RecordTypes,
+    sessions: &Option<Vec<String>>,
     force_full: bool,
     now: i64,
     report: &mut PollReport,
 ) -> CoreResult<()> {
+    let rows_started = Instant::now();
     let rows = if table.has_cursor() {
         cursor_rows(conn, table, state)?
     } else {
         legacy_rows(conn, table, state)?
     };
+    report.rows_ms += rows_started.elapsed().as_millis() as u64;
     // Context rows are history: archive them so a revoke right after start-up
     // can still be resolved, but never treat their notices as new events.
-    let context: Vec<ParsedMessage> = rows.context.iter().map(|r| parser::parse_row(account, table, r)).collect();
-    let fresh: Vec<ParsedMessage> = rows.fresh.iter().map(|r| parser::parse_row(account, table, r)).collect();
-    let messages: Vec<ArchivedMessage> = context
+    // Conversations outside the user's list are dropped here, before any file
+    // copy or database write, so nothing about them is ever stored.
+    let context: Vec<ParsedMessage> = rows
+        .context
         .iter()
-        .chain(fresh.iter())
-        .map(|m| ArchivedMessage::from_parsed(account, m, now))
+        .map(|r| parser::parse_row(account, table, r))
+        .filter(|m| session_allowed(sessions, m.kind, m.session_id.as_deref().unwrap_or_default()))
         .collect();
+    let fresh: Vec<ParsedMessage> = rows
+        .fresh
+        .iter()
+        .map(|r| parser::parse_row(account, table, r))
+        .filter(|m| session_allowed(sessions, m.kind, m.session_id.as_deref().unwrap_or_default()))
+        .collect();
+    let parsed_all: Vec<&ParsedMessage> = context.iter().chain(fresh.iter()).collect();
+
+    // Drop disabled message kinds before any file copy or database write.
+    let mut pairs: Vec<(&ParsedMessage, ArchivedMessage)> = parsed_all
+        .into_iter()
+        .map(|parsed| (parsed, ArchivedMessage::from_parsed(account, parsed, now)))
+        .filter(|(_, message)| message.is_notice || types.allows(&message.content))
+        .collect();
+
+    for (parsed, message) in pairs.iter_mut() {
+        if message.is_notice {
+            continue;
+        }
+        let parsed: &ParsedMessage = *parsed;
+        // This is the only moment before a revoke where the bytes still exist.
+        // Preserve every segment once; the one matching the row's primary
+        // content replaces it so the main record also carries the saved path.
+        let mut extras = media_contents(parsed);
+        for item in &mut extras {
+            if media.preserve(item) {
+                report.media_saved += 1;
+            }
+        }
+        if let Some(at) = extras.iter().position(|c| same_media(c, &message.content)) {
+            let primary = extras.remove(at);
+            message.content = primary.clone();
+            message.text = content_text(&primary);
+        }
+        // A row's segments never change, so rows without extras need no write
+        // at all — otherwise every re-read context row would hit the database.
+        if !extras.is_empty() {
+            archive.store_extra_media(account, &table.name, message.row_key, &extras, now)?;
+        }
+    }
+    let messages: Vec<ArchivedMessage> = pairs.into_iter().map(|(_, message)| message).collect();
+    let archive_started = Instant::now();
     archive.upsert_messages(&messages, now)?;
+    report.archive_ms += archive_started.elapsed().as_millis() as u64;
     report.new_messages += fresh.len();
 
     // QQ removes the original row on revoke, so a just-archived row that is
@@ -288,32 +464,71 @@ fn process_table(
     // an unfamiliar layout or no notice row is written at all.
     // On the priming poll, rows that vanished before the tool ever ran are
     // history, not new revokes.
-    let gone = if rows.primed_now {
+    let gone_started = Instant::now();
+    let gone: Vec<ArchivedMessage> = if rows.primed_now {
         Vec::new()
     } else {
-        disappeared(conn, archive, table, now)?
-    };
+        disappeared(conn, archive, account, table, now)?
+    }
+    .into_iter()
+    .filter(|m| session_allowed(sessions, m.kind, &m.session_id))
+    .collect();
+    report.gone_ms += gone_started.elapsed().as_millis() as u64;
 
     let mut filed: Vec<i64> = Vec::new();
     for msg in &fresh {
         let Some(tip) = crate::revoke::analyze(msg) else { continue };
         let resolution = crate::recall::resolve_tip(msg, &tip, archive, &gone)?;
         let target = resolution.message.as_ref().filter(|m| m.row_key > 0).map(|m| m.row_key);
-        let record = crate::recall::recall_from_notice(msg, &tip, resolution, now);
+        let mut record = crate::recall::recall_from_notice(msg, &tip, resolution, now);
+        // A notice can carry the revoked picture even when the original row was
+        // never archived; try to keep those bytes too.
+        let mut allowed = true;
+        if let Some(message) = record.message.as_mut() {
+            if media.preserve(&mut message.content) {
+                report.media_saved += 1;
+            }
+            allowed = types.allows(&message.content);
+        }
         if let Some(key) = target {
             filed.push(key);
+        }
+        if !allowed {
+            continue;
         }
         if let Some(event) = archive.insert_recall(&record, now)? {
             report.recalls.push(event);
         }
+        let row_key = record.message.as_ref().map(|m| m.row_key).filter(|k| *k > 0).or(target).unwrap_or(0);
+        if row_key > 0 {
+            for extra in extra_recalls(&record, account, &table.name, row_key, archive, media, types, report)? {
+                if let Some(event) = archive.insert_recall(&extra, now)? {
+                    report.recalls.push(event);
+                }
+            }
+        }
     }
 
     for m in &gone {
+        if !types.allows(&m.content) {
+            continue;
+        }
         if force_full {
             let already = filed.contains(&m.row_key) || archive.recall_exists_for_message(account, &table.name, m.row_key)?;
             if !already {
-                if let Some(event) = archive.insert_recall(&crate::recall::recall_from_vanished(m, now), now)? {
+                let mut record = crate::recall::recall_from_vanished(m, now);
+                if let Some(message) = record.message.as_mut() {
+                    if media.preserve(&mut message.content) {
+                        report.media_saved += 1;
+                    }
+                }
+                if let Some(event) = archive.insert_recall(&record, now)? {
                     report.recalls.push(event);
+                }
+                for extra in extra_recalls(&record, account, &table.name, m.row_key, archive, media, types, report)? {
+                    if let Some(event) = archive.insert_recall(&extra, now)? {
+                        report.recalls.push(event);
+                    }
                 }
             }
         } else {
@@ -323,11 +538,38 @@ fn process_table(
     Ok(())
 }
 
+/// Errors that mean our own copy of the database is no longer usable.
+fn snapshot_unreadable(e: &CoreError) -> bool {
+    match e {
+        CoreError::KeyRejected(_) | CoreError::Cipher(_) => true,
+        CoreError::Schema(message) => {
+            let lower = message.to_ascii_lowercase();
+            lower.contains("malformed") || lower.contains("not a database") || lower.contains("disk image")
+        }
+        _ => false,
+    }
+}
+
 /// Poll one account once.
 ///
 /// With `force_full` the "unchanged" shortcut is skipped, the main file is
 /// copied again, and rows that went away are *confirmed* instead of merely reported.
+///
+/// A snapshot that turns out to be unreadable is thrown away and rebuilt once:
+/// the incremental copy compares page fingerprints it keeps in memory, so a file
+/// damaged behind our back would otherwise fail every poll from then on.
 pub fn poll_account(rt: &mut AccountRuntime, archive: &Archive, force_full: bool, now: i64) -> CoreResult<PollReport> {
+    match poll_once(rt, archive, force_full, now) {
+        Err(e) if !force_full && snapshot_unreadable(&e) => {
+            snapshot::invalidate(&rt.snapshot, &mut rt.snap_state);
+            tracing::warn!(account = %crate::model::mask_id(rt.account()), error = %e, "快照已不可读，正在重建");
+            poll_once(rt, archive, true, now)
+        }
+        other => other,
+    }
+}
+
+fn poll_once(rt: &mut AccountRuntime, archive: &Archive, force_full: bool, now: i64) -> CoreResult<PollReport> {
     let started = Instant::now();
     let mut report = PollReport::default();
 
@@ -337,25 +579,46 @@ pub fn poll_account(rt: &mut AccountRuntime, archive: &Archive, force_full: bool
         return Ok(report);
     }
 
+    let refresh_started = Instant::now();
     let refresh = snapshot::refresh(
         &NtDbPaths { db: rt.info.db.clone() },
         &rt.snapshot,
         force_full,
         &mut rt.snap_state,
     )?;
+    report.snapshot_ms = refresh_started.elapsed().as_millis() as u64;
     report.full_copy = refresh.full_copy;
 
     let Some(credential) = rt.credential.clone() else {
         return Err(CoreError::KeyNotFound);
     };
+    let open_started = Instant::now();
     let (conn, verified) = crate::cipher::open(&rt.snapshot.db, &credential)?;
+    report.open_ms = open_started.elapsed().as_millis() as u64;
     rt.credential = Some(verified);
     rt.last_verified_at = Some(now);
 
     let account = rt.info.account.clone();
-    for table in schema::discover(&conn)? {
+    let tables_started = Instant::now();
+    let tables = schema::discover(&conn)?;
+    report.tables_ms += tables_started.elapsed().as_millis() as u64;
+    for table in tables {
         let state = rt.tables.entry(table.name.clone()).or_default();
-        process_table(&conn, &account, &table, state, archive, force_full, now, &mut report)?;
+        let table_started = Instant::now();
+        process_table(
+            &conn,
+            &account,
+            &table,
+            state,
+            archive,
+            &mut rt.media,
+            &rt.record_types,
+            &rt.record_sessions,
+            force_full,
+            now,
+            &mut report,
+        )?;
+        report.tables_ms += table_started.elapsed().as_millis() as u64;
     }
 
     rt.last_stamp = Some(if force_full { source_stamp(&rt.info.db) } else { stamp });
@@ -380,6 +643,7 @@ mod tests {
             AccountDb { account: ACCOUNT.into(), db: fx.db.clone(), db_bytes: 0, modified: None },
             SnapshotPaths { db: dir.join("snap").join("nt_msg.db") },
             credential,
+            dir,
         )
     }
 
@@ -393,6 +657,275 @@ mod tests {
         let mut all = archive.list_recalls(&RecallFilter { limit: 10, ..Default::default() }).unwrap();
         all.sort_by_key(|r| r.id);
         all
+    }
+
+    #[test]
+    fn unreadable_snapshot_errors_are_recognised() {
+        assert!(snapshot_unreadable(&CoreError::KeyRejected("x".into())));
+        assert!(snapshot_unreadable(&CoreError::Cipher("x".into())));
+        assert!(snapshot_unreadable(&CoreError::Schema("database disk image is malformed".into())));
+        assert!(!snapshot_unreadable(&CoreError::KeyNotFound));
+        assert!(!snapshot_unreadable(&CoreError::SnapshotUnstable));
+    }
+
+    /// A snapshot damaged behind our back must be rebuilt instead of failing
+    /// every poll from then on: the incremental copy only compares page
+    /// fingerprints it keeps in memory, so it would happily skip the bad page.
+    #[test]
+    fn a_damaged_snapshot_is_rebuilt() {
+        let dir = tempfile::tempdir().unwrap();
+        let archive = Archive::open(&dir.path().join("archive.db"), &[5u8; 32]).unwrap();
+        let fx = Fixture::new(dir.path(), ACCOUNT);
+        {
+            let c = fx.open();
+            c.execute_batch(GROUP_TABLE).unwrap();
+            testutil::insert_message(&c, 9501, SESSION, "zhang", 1000, Some(&testutil::text_body("第一条")));
+        }
+        fx.publish();
+        let mut rt = runtime(dir.path(), &fx, Some(DbCredential { form: None, ..fx.credential.clone() }));
+        poll_account(&mut rt, &archive, false, 2000).unwrap();
+
+        // Ruin the copy's SQLCipher header in place, keeping its length.
+        let snapshot = dir.path().join("snap").join("nt_msg.db");
+        let mut bytes = std::fs::read(&snapshot).unwrap();
+        assert!(bytes.len() > 64);
+        for b in bytes[..64].iter_mut() {
+            *b = 0xAA;
+        }
+        std::fs::write(&snapshot, &bytes).unwrap();
+
+        // Republishing changes the source stamp, so a poll really runs.
+        fx.publish();
+        let report = poll_account(&mut rt, &archive, false, 2100).unwrap();
+        assert!(report.full_copy, "a damaged snapshot must be replaced by a clean full copy");
+        assert!(archive.message_by_key(ACCOUNT, "group_msg_table", 9501).unwrap().is_some());
+    }
+
+    /// Only the conversations on the user's list may be recorded; everything
+    /// else must leave no message, no attachment and no revoke record behind.
+    #[test]
+    fn conversations_outside_the_list_are_never_recorded() {
+        let dir = tempfile::tempdir().unwrap();
+        let archive = Archive::open(&dir.path().join("archive.db"), &[5u8; 32]).unwrap();
+        let fx = Fixture::new(dir.path(), ACCOUNT);
+        {
+            let c = fx.open();
+            c.execute_batch(GROUP_TABLE).unwrap();
+            testutil::insert_message(&c, 9001, SESSION, "zhang", 1000, Some(&testutil::text_body("该记录的一句话")));
+            testutil::insert_message(&c, 9002, "30003", "li", 1001, Some(&testutil::text_body("不该记录的一句话")));
+        }
+        fx.publish();
+        let mut rt = runtime(dir.path(), &fx, Some(DbCredential { form: None, ..fx.credential.clone() }));
+        rt.record_sessions = Some(vec![crate::model::session_key(SessionKind::Group, SESSION)]);
+        poll_account(&mut rt, &archive, false, 2000).unwrap();
+
+        assert!(archive.message_by_key(ACCOUNT, "group_msg_table", 9001).unwrap().is_some());
+        assert!(
+            archive.message_by_key(ACCOUNT, "group_msg_table", 9002).unwrap().is_none(),
+            "a conversation outside the list must not be archived"
+        );
+
+        // A revoke in the excluded conversation must not produce a record either.
+        {
+            let c = fx.open();
+            c.execute("DELETE FROM group_msg_table WHERE \"40001\" = 9002", []).unwrap();
+        }
+        fx.publish();
+        let pending = poll_account(&mut rt, &archive, false, 2100).unwrap();
+        assert!(pending.gone.is_empty(), "rows that were never archived cannot go away");
+        let confirmed = poll_account(&mut rt, &archive, true, 2200).unwrap();
+        assert!(confirmed.recalls.is_empty());
+        assert!(recalls_of(&archive).is_empty());
+    }
+
+    /// Several pictures from one person, revoked almost at once, must each
+    /// produce their own record instead of being collapsed into one.
+    #[test]
+    fn several_pictures_revoked_at_once_each_get_a_record() {
+        let dir = tempfile::tempdir().unwrap();
+        let archive = Archive::open(&dir.path().join("archive.db"), &[5u8; 32]).unwrap();
+        let fx = Fixture::new(dir.path(), ACCOUNT);
+        {
+            let c = fx.open();
+            c.execute_batch(GROUP_TABLE).unwrap();
+            testutil::insert_message(&c, 8001, SESSION, "zhang", 1000, Some(&testutil::image_message_body("A.png", 9101)));
+            testutil::insert_message(&c, 8002, SESSION, "zhang", 1001, Some(&testutil::image_message_body("B.png", 9102)));
+            testutil::insert_message(&c, 8003, SESSION, "zhang", 1002, Some(&testutil::image_message_body("C.png", 9103)));
+        }
+        fx.publish();
+        let mut rt = runtime(dir.path(), &fx, Some(DbCredential { form: None, ..fx.credential.clone() }));
+        poll_account(&mut rt, &archive, false, 2000).unwrap();
+
+        {
+            let c = fx.open();
+            c.execute("DELETE FROM group_msg_table WHERE \"40001\" IN (8001, 8002, 8003)", []).unwrap();
+        }
+        fx.publish();
+        let pending = poll_account(&mut rt, &archive, false, 2100).unwrap();
+        assert_eq!(pending.gone.len(), 3, "all three rows should be reported as gone");
+
+        let confirmed = poll_account(&mut rt, &archive, true, 2200).unwrap();
+        assert_eq!(confirmed.recalls.len(), 3, "each picture needs its own record");
+        let names: Vec<String> = confirmed
+            .recalls
+            .iter()
+            .filter_map(|r| match &r.content {
+                RecalledContent::Image { file_name: Some(name), .. } => Some(name.clone()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(names.len(), 3, "all three pictures must survive with their file names");
+        assert!(names.contains(&"A.png".into()));
+        assert!(names.contains(&"B.png".into()));
+        assert!(names.contains(&"C.png".into()));
+    }
+
+    /// QQ packs a multi-image send into one row. Revoking that single row must
+    /// still produce one record per picture.
+    #[test]
+    fn one_row_with_several_pictures_keeps_every_picture() {
+        let dir = tempfile::tempdir().unwrap();
+        let archive = Archive::open(&dir.path().join("archive.db"), &[5u8; 32]).unwrap();
+        let fx = Fixture::new(dir.path(), ACCOUNT);
+        {
+            let c = fx.open();
+            c.execute_batch(GROUP_TABLE).unwrap();
+            testutil::insert_message(
+                &c,
+                8101,
+                SESSION,
+                "zhang",
+                1000,
+                Some(&testutil::multi_image_body(&["A.png", "B.png", "C.png"], 9201)),
+            );
+        }
+        fx.publish();
+        let mut rt = runtime(dir.path(), &fx, Some(DbCredential { form: None, ..fx.credential.clone() }));
+        poll_account(&mut rt, &archive, false, 2000).unwrap();
+
+        {
+            let c = fx.open();
+            c.execute("DELETE FROM group_msg_table WHERE \"40001\" = 8101", []).unwrap();
+        }
+        fx.publish();
+        let pending = poll_account(&mut rt, &archive, false, 2100).unwrap();
+        assert_eq!(pending.gone.len(), 1, "one QQ row disappeared");
+
+        let confirmed = poll_account(&mut rt, &archive, true, 2200).unwrap();
+        assert_eq!(confirmed.recalls.len(), 3, "one record per picture in that row");
+        let mut names: Vec<String> = confirmed
+            .recalls
+            .iter()
+            .filter_map(|r| match &r.content {
+                RecalledContent::Image { file_name: Some(name), .. } => Some(name.clone()),
+                _ => None,
+            })
+            .collect();
+        names.sort();
+        assert_eq!(names, vec!["A.png".to_string(), "B.png".to_string(), "C.png".to_string()]);
+
+        // A second confirming pass must not duplicate the records.
+        let again = poll_account(&mut rt, &archive, true, 2300).unwrap();
+        assert!(again.recalls.is_empty(), "notice keys must stay unique");
+    }
+
+    /// A restart between sending and revoking used to lose the extra segments
+    /// (they lived only in memory). They are persisted now, and every picture
+    /// must also have its own preserved byte file.
+    #[test]
+    fn multi_image_revoke_keeps_every_file_after_a_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let archive = Archive::open(&dir.path().join("archive.db"), &[5u8; 32]).unwrap();
+        let fx = Fixture::new(dir.path(), ACCOUNT);
+        let pic = fx.db.parent().unwrap().parent().unwrap().join("nt_data/Pic/2026-12/Ori");
+        std::fs::create_dir_all(&pic).unwrap();
+        let md5s = [
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "cccccccccccccccccccccccccccccccc",
+        ];
+        for (index, md5) in md5s.iter().enumerate() {
+            std::fs::write(pic.join(format!("{md5}.png")), format!("IMAGE-{index}")).unwrap();
+        }
+        let names: Vec<String> = md5s.iter().map(|m| format!("{m}.png")).collect();
+        let refs: Vec<&str> = names.iter().map(|s| s.as_str()).collect();
+        {
+            let c = fx.open();
+            c.execute_batch(GROUP_TABLE).unwrap();
+            testutil::insert_message(
+                &c,
+                8201,
+                SESSION,
+                "zhang",
+                1000,
+                Some(&testutil::multi_image_body(&refs, 9301)),
+            );
+        }
+        fx.publish();
+        let credential = DbCredential { form: None, ..fx.credential.clone() };
+        let mut rt = runtime(dir.path(), &fx, Some(credential.clone()));
+        poll_account(&mut rt, &archive, false, 2000).unwrap();
+
+        // Fresh runtime = process restarted; the archive is the only state left.
+        let mut restarted = runtime(dir.path(), &fx, Some(credential));
+        {
+            let c = fx.open();
+            c.execute("DELETE FROM group_msg_table WHERE \"40001\" = 8201", []).unwrap();
+        }
+        fx.publish();
+        poll_account(&mut restarted, &archive, false, 2100).unwrap();
+        let confirmed = poll_account(&mut restarted, &archive, true, 2200).unwrap();
+        assert_eq!(confirmed.recalls.len(), 3, "one record per picture after a restart");
+
+        let mut paths: Vec<String> = confirmed
+            .recalls
+            .iter()
+            .filter_map(|event| match &event.content {
+                RecalledContent::Image { local_path: Some(path), .. } => {
+                    assert!(std::path::Path::new(path).is_file(), "preserved bytes missing: {path}");
+                    Some(path.clone())
+                }
+                other => panic!("expected a preserved image, got {other:?}"),
+            })
+            .collect();
+        paths.sort();
+        paths.dedup();
+        assert_eq!(paths.len(), 3, "each picture needs its own file, not one shared copy");
+    }
+
+    /// A disabled message kind is never archived and never produces a record.
+    #[test]
+    fn disabled_record_types_are_not_archived_or_recorded() {
+        let dir = tempfile::tempdir().unwrap();
+        let archive = Archive::open(&dir.path().join("archive.db"), &[5u8; 32]).unwrap();
+        let fx = Fixture::new(dir.path(), ACCOUNT);
+        {
+            let c = fx.open();
+            c.execute_batch(GROUP_TABLE).unwrap();
+            testutil::insert_message(&c, 8301, SESSION, "zhang", 1000, Some(&testutil::text_body("保留这条文字")));
+            testutil::insert_message(&c, 8302, SESSION, "zhang", 1001, Some(&testutil::image_message_body("A.png", 9401)));
+        }
+        fx.publish();
+        let credential = DbCredential { form: None, ..fx.credential.clone() };
+        let mut rt = runtime(dir.path(), &fx, Some(credential));
+        let mut types = RecordTypes::default();
+        types.image = false;
+        rt.record_types = types;
+
+        poll_account(&mut rt, &archive, false, 2000).unwrap();
+        let archived = archive.recent_messages(20).unwrap();
+        assert!(archived.iter().any(|m| m.row_key == 8301), "text must still be archived");
+        assert!(!archived.iter().any(|m| m.row_key == 8302), "disabled image must not be archived");
+
+        {
+            let c = fx.open();
+            c.execute("DELETE FROM group_msg_table WHERE \"40001\" IN (8301, 8302)", []).unwrap();
+        }
+        fx.publish();
+        poll_account(&mut rt, &archive, false, 2100).unwrap();
+        let confirmed = poll_account(&mut rt, &archive, true, 2200).unwrap();
+        assert_eq!(confirmed.recalls.len(), 1, "only the enabled type becomes a record");
+        assert!(matches!(confirmed.recalls[0].content, RecalledContent::Text { .. }));
     }
 
     #[test]

@@ -3,7 +3,7 @@
  * reviewed with content that looks like the real thing.
  */
 
-import type { AppStatus, Diagnostics, RecallEvent, Settings } from "./api";
+import type { AppStatus, Diagnostics, RecallEvent, SessionInfo, Settings } from "./api";
 
 export const now = () => Math.floor(Date.now() / 1000);
 
@@ -19,9 +19,32 @@ export const SAMPLE_SETTINGS: Settings = {
   autostart: false,
   minimizeToTray: true,
   autoStartMonitor: true,
+  exitWithQq: false,
+  recordTypes: {
+    text: true,
+    image: true,
+    video: true,
+    pptx: true,
+    markdown: true,
+    otherFile: true,
+    sticker: true,
+    voice: true,
+    other: true,
+  },
   enabledAccounts: [],
+  recordSessions: null,
   tencentFilesDir: null,
 };
+
+/** Conversations the preview picker offers. */
+export function sampleSessions(): SessionInfo[] {
+  const t = now();
+  return [
+    { account: SAMPLE_ACCOUNT.masked, kind: "group", sessionId: "837168207", key: "g:837168207", number: null, name: "产品需求评审", aliases: ["张三"], lastAt: t - 120, rows: 1_284 },
+    { account: SAMPLE_ACCOUNT.masked, kind: "private", sessionId: "u_9fK2sQd8", key: "p:u_9fK2sQd8", number: "2033184729", name: "陈晓", aliases: ["小陈"], lastAt: t - 3_600, rows: 96 },
+    { account: SAMPLE_ACCOUNT.masked, kind: "group", sessionId: "741209551", key: "g:741209551", number: null, name: null, aliases: ["李四"], lastAt: t - 86_400, rows: 12 },
+  ];
+}
 
 export const SAMPLE_ACCOUNT = {
   account: "1483920615",
@@ -74,7 +97,7 @@ export function sampleRecalls(): RecallEvent[] {
       sessionName: "林悦",
       senderId: "2741905583",
       senderName: "林悦",
-      content: { kind: "image", fileName: "IMG_20261125_142033.png", localPath: null },
+      content: { kind: "image", fileName: "IMG_20261125_142033.png", localPath: "media/preview-image.png" },
       sentAt: t - 38 * 60,
       recalledAt: t - 37 * 60,
       recallerId: "2741905583",
@@ -89,7 +112,7 @@ export function sampleRecalls(): RecallEvent[] {
       sessionName: "产品需求评审",
       senderId: "3055120748",
       senderName: "周明远",
-      content: { kind: "file", fileName: "V2.3 需求文档-终版(3).xlsx", size: 482_130 },
+      content: { kind: "file", fileName: "V2.3 需求文档-终版(3).xlsx", size: 482_130, localPath: null },
       sentAt: t - 2 * HOUR,
       recalledAt: t - 2 * HOUR + 50,
       recallerId: "1770020451",
@@ -154,7 +177,7 @@ export function sampleRecalls(): RecallEvent[] {
       senderId: "2033184729",
       senderName: "陈晓",
       senderIsSelf: true,
-      content: { kind: "video", fileName: "团队聚餐.mp4" },
+      content: { kind: "video", fileName: "团队聚餐.mp4", localPath: null },
       sentAt: t - 5 * 24 * HOUR,
       recalledAt: t - 5 * 24 * HOUR + 30,
       recallerId: SAMPLE_ACCOUNT.account,

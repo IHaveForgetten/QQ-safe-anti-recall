@@ -2,7 +2,7 @@
 
 use std::sync::{atomic::Ordering, Arc};
 
-use qqplus_core::{
+use qq_safe_anti_recall_core::{
     archive::RecallFilter,
     config,
     model::{AppStatus, RecallEvent, Settings},
@@ -140,7 +140,7 @@ pub fn set_phase(app: AppHandle<Wry>, state: State<'_, AppState>, phase: String)
         .map_err(cmd_err)?;
     let _ = window.center();
     // A login-item launch stays in the tray until the tray icon is clicked.
-    if !state.autostarted {
+    if !state.silent_start {
         let _ = window.show();
     }
     Ok(())
@@ -175,10 +175,158 @@ pub fn open_data_dir(state: State<'_, AppState>) -> CmdResult<()> {
     Ok(())
 }
 
+/// Serve one preserved image as a data URL. Only our own media folder is
+/// reachable, so a value taken from the database can never expose arbitrary files.
+#[tauri::command]
+pub fn media_data(state: State<'_, AppState>, path: String) -> CmdResult<String> {
+    let root = state.paths.root.join("media").canonicalize().map_err(cmd_err)?;
+    let file = std::path::PathBuf::from(&path).canonicalize().map_err(cmd_err)?;
+    if !file.starts_with(&root) {
+        return Err("图片不在保全目录内".into());
+    }
+    let bytes = std::fs::read(&file).map_err(cmd_err)?;
+    if bytes.len() > 20 * 1024 * 1024 {
+        return Err("图片过大，无法在界面中显示".into());
+    }
+    let mime = qq_safe_anti_recall_core::media::image_mime(&file);
+    Ok(format!("data:{mime};base64,{}", qq_safe_anti_recall_core::media::base64_encode(&bytes)))
+}
+
+#[tauri::command]
+pub fn launcher_status(state: State<'_, AppState>) -> crate::launcher::LauncherStatus {
+    crate::launcher::status(&state.paths)
+}
+
+#[tauri::command]
+pub fn install_launcher(state: State<'_, AppState>) -> CmdResult<crate::launcher::LauncherStatus> {
+    crate::launcher::install_shortcut(&state.paths)
+}
+
+#[tauri::command]
+pub fn restore_launcher(state: State<'_, AppState>) -> CmdResult<crate::launcher::LauncherStatus> {
+    crate::launcher::restore_shortcut(&state.paths)
+}
+
+#[tauri::command]
+pub fn launch_qq_now(state: State<'_, AppState>) -> CmdResult<String> {
+    crate::launcher::launch_qq(&state.paths)
+}
+
+/// Open a preserved attachment (video / pptx / markdown …) with its default
+/// application. Only our own media folder is reachable.
+#[tauri::command]
+pub fn open_media_file(state: State<'_, AppState>, path: String) -> CmdResult<()> {
+    let root = state.paths.root.join("media").canonicalize().map_err(cmd_err)?;
+    let file = std::path::PathBuf::from(&path).canonicalize().map_err(cmd_err)?;
+    if !file.starts_with(&root) {
+        return Err("附件不在保全目录内".into());
+    }
+    std::process::Command::new("explorer")
+        .arg(&file)
+        .spawn()
+        .map_err(cmd_err)?;
+    Ok(())
+}
+
+/// Keep the title bar and the taskbar icon in step with the sidebar mark, which
+/// changes colour with the system theme. Tauri only ever sets the small icon,
+/// so the taskbar one is set here.
+#[tauri::command]
+pub fn set_window_icon(app: AppHandle<Wry>, dark: bool) -> CmdResult<()> {
+    let bytes: &[u8] = if dark {
+        include_bytes!("../icons/taskbar-dark.png")
+    } else {
+        include_bytes!("../icons/taskbar-light.png")
+    };
+    let icon = tauri::image::Image::from_bytes(bytes).map_err(cmd_err)?;
+    for label in ["main", "toast"] {
+        let Some(window) = app.get_webview_window(label) else { continue };
+        let _ = window.set_icon(icon.clone());
+        #[cfg(windows)]
+        crate::winicon::set_taskbar_icon(&window, icon.rgba().to_vec(), icon.width(), icon.height())?;
+    }
+    Ok(())
+}
+
+/// Open the folder the exporter writes into, creating it if this is the first export.
+#[tauri::command]
+pub fn open_export_dir(state: State<'_, AppState>) -> CmdResult<()> {
+    let dir = state.paths.root.join("exports");
+    std::fs::create_dir_all(&dir).map_err(cmd_err)?;
+    std::process::Command::new("explorer")
+        .arg(&dir)
+        .spawn()
+        .map_err(cmd_err)?;
+    Ok(())
+}
+
 #[tauri::command]
 pub fn save_diagnostics(state: State<'_, AppState>, text: String) -> CmdResult<String> {
-    let stamp = qqplus_core::poll::now_secs();
+    let stamp = qq_safe_anti_recall_core::poll::now_secs();
     let path = state.paths.root.join(format!("diagnostics-{stamp}.json"));
     std::fs::write(&path, text).map_err(cmd_err)?;
     Ok(path.display().to_string())
+}
+
+/// One conversation the user may restrict recording to.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionView {
+    pub account: String,
+    pub kind: qq_safe_anti_recall_core::model::SessionKind,
+    pub session_id: String,
+    /// `g:<group>` / `p:<qq>` — what `Settings.recordSessions` stores.
+    pub key: String,
+    /// QQ number of the other party in a private chat; null for a group.
+    pub number: Option<String>,
+    pub name: Option<String>,
+    pub aliases: Vec<String>,
+    pub last_at: Option<i64>,
+    pub rows: i64,
+}
+
+/// Conversations of every monitored account, most recent first, so the settings
+/// page can offer "only record these people and groups".
+///
+/// Runs off the UI thread and reports progress: reading the conversation list
+/// walks the whole snapshot, which would otherwise freeze the window.
+#[tauri::command]
+pub async fn list_sessions(app: AppHandle<Wry>, state: State<'_, AppState>) -> CmdResult<Vec<SessionView>> {
+    let settings = state.settings_snapshot();
+    let credentials = setup::load_credentials(&state.paths);
+    let paths = state.paths.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut out: Vec<SessionView> = Vec::new();
+        for account in setup::enabled_accounts(&settings) {
+            let Some(credential) = credentials.get(&account.account) else { continue };
+            let snapshot = paths.snapshot_db(&account.account);
+            if !snapshot.db.is_file() {
+                continue;
+            }
+            let report = |progress: qq_safe_anti_recall_core::sessions::SessionProgress| {
+                let _ = app.emit("sessions:progress", &progress);
+            };
+            // An unreadable snapshot only means "no list right now", never an
+            // error that would break the page.
+            let Ok(sessions) = qq_safe_anti_recall_core::sessions::list_sessions_with(&snapshot.db, credential, report) else { continue };
+            for session in sessions {
+                out.push(SessionView {
+                    account: qq_safe_anti_recall_core::model::mask_id(&account.account),
+                    kind: session.kind,
+                    session_id: session.session_id,
+                    key: session.key,
+                    number: Some(session.number).filter(|n| !n.is_empty()),
+                    name: session.name,
+                    aliases: session.aliases,
+                    last_at: session.last_at,
+                    rows: session.rows,
+                });
+            }
+        }
+        out.sort_by(|a, b| b.last_at.unwrap_or(0).cmp(&a.last_at.unwrap_or(0)).then_with(|| b.rows.cmp(&a.rows)));
+        out.truncate(1_000);
+        Ok(out)
+    })
+    .await
+    .map_err(cmd_err)?
 }

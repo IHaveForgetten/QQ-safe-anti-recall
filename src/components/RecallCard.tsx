@@ -3,6 +3,7 @@ import {
   Check,
   CheckCheck,
   Copy,
+  ExternalLink,
   FileSpreadsheet,
   Film,
   HelpCircle,
@@ -13,6 +14,9 @@ import {
   Volume2,
 } from "lucide-react";
 import { Badge } from "./ui/badge";
+import { Button } from "./ui/button";
+import { MediaImage } from "./MediaImage";
+import { useApp } from "../app/AppContext";
 import { SessionBadge } from "./StatusPill";
 import type { RecallEvent, RecalledContent } from "../lib/api";
 import { confidenceLabel, contentSummary, contentTitle, formatBytes, formatTime, sessionTitle } from "../lib/format";
@@ -49,8 +53,10 @@ interface RecallCardProps {
 /** One revoked message: who, where, what was taken back, and how sure we are. */
 export function RecallCard({ recall, highlighted, onCopy, onMarkRead, onDelete }: RecallCardProps) {
   const [expanded, setExpanded] = useState(false);
+  const { backend } = useApp();
   const { content } = recall;
   const archived = content.kind !== "not_archived";
+  const savedAttachment = content.kind === "video" || content.kind === "file" ? content.localPath : null;
   const title = sessionTitle(recall.sessionKind, recall.sessionId, recall.sessionName);
   const recaller =
     recall.recallerName ?? (recall.recallerId === recall.senderId ? recall.senderName : null) ?? "对方";
@@ -59,8 +65,8 @@ export function RecallCard({ recall, highlighted, onCopy, onMarkRead, onDelete }
   return (
     <article
       className={cn(
-        "group relative animate-recall-in rounded-xl border bg-card p-4 transition-all duration-200",
-        recall.read ? "border-border/80" : "border-recall/35 shadow-[0_10px_30px_-18px_hsl(var(--recall)/0.55)]",
+        "group relative animate-recall-in border bg-card p-5 transition-colors duration-150",
+        recall.read ? "border-border" : "border-border border-l-2 border-l-recall",
         highlighted && "ring-2 ring-primary/60 ring-offset-2 ring-offset-background",
       )}
     >
@@ -87,22 +93,46 @@ export function RecallCard({ recall, highlighted, onCopy, onMarkRead, onDelete }
       {/* what was taken back */}
       <div className="mt-3">
         {content.kind === "text" ? (
-          <blockquote className="quoted line-clamp-2 rounded-r-lg px-3 py-2 text-[14px] leading-6 text-foreground/90 transition-all duration-200 group-hover:line-clamp-none">
+          <blockquote className="quoted line-clamp-2 px-3 py-2 text-[14px] leading-6 text-foreground transition-all duration-200 group-hover:line-clamp-none">
             {content.text}
           </blockquote>
         ) : (
-          <div className="flex items-center gap-3 rounded-lg border border-dashed border-border bg-muted/50 px-3 py-2.5">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-recall/10 text-recall">
-              <ContentIcon content={content} />
-            </span>
-            <div className="min-w-0">
-              <div className="text-xs font-medium text-muted-foreground">{contentTitle(content)}</div>
-              <div className="truncate text-sm">{contentSummary(content)}</div>
+          <>
+            <div className="flex items-center gap-3 border border-dashed border-border bg-muted/50 px-3 py-2.5">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center bg-recall/10 text-recall">
+                <ContentIcon content={content} />
+              </span>
+              <div className="min-w-0">
+                <div className="text-xs font-medium text-muted-foreground">{contentTitle(content)}</div>
+                <div className="truncate text-sm">{contentSummary(content)}</div>
+              </div>
+              {content.kind === "file" && content.size != null && (
+                <span className="ml-auto shrink-0 text-xs tabular-nums text-muted-foreground">{formatBytes(content.size)}</span>
+              )}
             </div>
-            {content.kind === "file" && content.size != null && (
-              <span className="ml-auto shrink-0 text-xs tabular-nums text-muted-foreground">{formatBytes(content.size)}</span>
-            )}
-          </div>
+            {content.kind === "image" &&
+              (content.localPath ? (
+                <MediaImage path={content.localPath} alt={content.fileName ?? "被撤回的图片"} />
+              ) : (
+                <p className="mt-2 text-xs text-muted-foreground">
+                  这张图片未被保全：可能早于图片防撤回功能启用，或 QQ 未在本机留下原图。
+                </p>
+              ))}
+            {(content.kind === "video" || content.kind === "file") &&
+              (savedAttachment ? (
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <Button size="sm" variant="outline" onClick={() => void backend.openMediaFile(savedAttachment)}>
+                    <ExternalLink className="h-3.5 w-3.5" />
+                    打开保全的文件
+                  </Button>
+                  <span className="text-xs text-muted-foreground">附件已复制到本机 media 目录，QQ 清理缓存也不会丢。</span>
+                </div>
+              ) : (
+                <p className="mt-2 text-xs text-muted-foreground">
+                  这个附件未被保全：可能早于附件保全功能启用，或 QQ 未在本机留下缓存。
+                </p>
+              ))}
+          </>
         )}
         {!archived && (
           <p className="mt-2 text-xs leading-5 text-muted-foreground">
@@ -124,7 +154,7 @@ export function RecallCard({ recall, highlighted, onCopy, onMarkRead, onDelete }
       {/* hover actions */}
       <div
         className={cn(
-          "absolute bottom-3 right-3 flex items-center gap-0.5 rounded-lg border border-border/70 bg-card/95 p-0.5 shadow-sm backdrop-blur transition-all duration-200",
+          "absolute bottom-3 right-3 flex items-center gap-0.5 border border-border bg-card p-0.5 transition-all duration-200",
           expanded ? "opacity-100" : "opacity-0 translate-y-1 pointer-events-none group-hover:opacity-100 group-hover:translate-y-0 group-hover:pointer-events-auto focus-within:opacity-100 focus-within:translate-y-0 focus-within:pointer-events-auto",
         )}
       >
@@ -156,9 +186,7 @@ export function RecallCard({ recall, highlighted, onCopy, onMarkRead, onDelete }
       </button>
 
       {expanded && (
-        <dl className="mt-3 grid animate-recall-in grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 rounded-lg bg-muted/60 p-3 font-mono text-xs">
-          <dt className="text-muted-foreground">原始提示</dt>
-          <dd className="break-all">{recall.tipText ?? "—"}</dd>
+        <dl className="mt-3 grid animate-recall-in grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 bg-muted p-3 font-mono text-xs">
           <dt className="text-muted-foreground">会话 ID</dt>
           <dd className="break-all">{recall.sessionId}</dd>
           <dt className="text-muted-foreground">发送者 ID</dt>

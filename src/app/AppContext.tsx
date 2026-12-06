@@ -12,7 +12,7 @@ import {
 
 export type Phase = "wizard" | "main";
 
-const SETUP_DONE_KEY = "qqplus.setupDone";
+const SETUP_DONE_KEY = "qq-safe-anti-recall.setupDone";
 
 export function readStoredPhase(): Phase {
   try {
@@ -72,7 +72,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       backend.onFocusRecall((id) => {
         setFocusedRecallId(id);
         // The page switch lives in App.tsx; a DOM event keeps the two decoupled.
-        window.dispatchEvent(new CustomEvent("qqplus:navigate", { detail: "timeline" }));
+        window.dispatchEvent(new CustomEvent("qq-safe-anti-recall:navigate", { detail: "timeline" }));
       }),
     ];
     backend.setPhase(phase).catch((error) => console.error("调整窗口失败", error));

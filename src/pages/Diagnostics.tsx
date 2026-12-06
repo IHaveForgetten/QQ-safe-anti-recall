@@ -23,7 +23,7 @@ function maskPath(path: string, accounts: { account: string }[]): string {
 
 function buildReport(d: Diagnostics, accounts: { account: string }[]): string {
   const lines = [
-    "QQ-plus 诊断报告（已脱敏）",
+    "QQ-safe-anti-recall 诊断报告（已脱敏）",
     `生成时间: ${formatDateTime(Math.floor(Date.now() / 1000))}`,
     `应用版本: ${d.appVersion}`,
     `QQ 程序目录: ${d.qqDir ?? "未从注册表检测到"}`,
@@ -102,7 +102,7 @@ export function DiagnosticsPage() {
   };
 
   return (
-    <div className="mx-auto w-full max-w-[760px] px-6 pb-10">
+    <div className="mx-auto w-full max-w-[760px] px-4 pb-10 sm:px-6">
       <div className="flex flex-wrap items-end gap-3 pt-5">
         <div>
           <h1 className="text-heading">诊断</h1>
@@ -226,7 +226,7 @@ export function DiagnosticsPage() {
 
       <div
         className={cn(
-          "pointer-events-none fixed bottom-12 left-1/2 z-40 -translate-x-1/2 rounded-full bg-foreground px-3.5 py-1.5 text-xs font-medium text-background shadow-lg transition-all duration-300",
+          "pointer-events-none fixed bottom-12 left-1/2 z-40 -translate-x-1/2 border border-foreground bg-foreground px-3.5 py-1.5 text-xs font-semibold text-background transition-all duration-200",
           copied ? "translate-y-0 opacity-100" : "translate-y-2 opacity-0",
         )}
         role="status"
