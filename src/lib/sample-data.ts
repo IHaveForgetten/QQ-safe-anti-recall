@@ -3,7 +3,7 @@
  * reviewed with content that looks like the real thing.
  */
 
-import type { AppStatus, Diagnostics, RecallEvent, SessionInfo, Settings } from "./api";
+import { APP_VERSION, type AppStatus, type Diagnostics, type RecallEvent, type SessionInfo, type Settings } from "./api";
 
 export const now = () => Math.floor(Date.now() / 1000);
 
@@ -193,7 +193,7 @@ export function sampleDiagnostics(status: AppStatus): Diagnostics {
   const columns = (names: string[], blobFrom = 9) =>
     names.map((name, i) => ({ name, declared: i >= blobFrom ? "BLOB" : "INTEGER", primaryKey: false }));
   return {
-    appVersion: "0.1.0",
+    appVersion: APP_VERSION,
     qqDir: "E:\\QQ",
     qqLauncherVersion: "9.9.33",
     qqKernelVersions: ["9.9.33-52230", "9.9.36-53644"],

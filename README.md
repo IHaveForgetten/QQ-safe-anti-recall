@@ -94,7 +94,7 @@ QQ nt_msg.db / -wal ──(字节级只读复制)──> 本地快照 ──SQLC
 NSIS 安装包已生成：
 
 ```
-target\release\bundle\nsis\QQ-safe-anti-recall_0.1.0_x64-setup.exe
+target\release\bundle\nsis\QQ-safe-anti-recall_0.2.0_x64-setup.exe
 ```
 
 当前用户安装模式、简体中文、x64。安装包为构建产物，位于已被 `.gitignore` 忽略的 `target/` 下，不会入库。日常调试也可以跳过安装，直接用开发模式或运行已编译出的可执行文件。
@@ -111,7 +111,7 @@ target\release\bundle\nsis\QQ-safe-anti-recall_0.1.0_x64-setup.exe
 | 安装前端依赖 | `npm install` |
 | 前端类型检查 | `npm run typecheck` |
 | 前端生产构建 | `npm run build` |
-| 核心库全部单测（124 项） | `cargo test -p qq-safe-anti-recall-core --lib` |
+| 核心库全部单测（129 项） | `cargo test -p qq-safe-anti-recall-core --lib` |
 | 桌面壳单测（11 项） | `cargo test -p qq-safe-anti-recall --lib` |
 | 编译桌面壳（debug） | `cargo build -p qq-safe-anti-recall` |
 | 以开发模式启动整个应用 | `npm run tauri dev` |
@@ -174,7 +174,7 @@ npx tauri build
 
 ## 六、端到端验收清单
 
-已由自动化验证的部分：核心库 124 项单测与桌面壳 11 项单测全部通过；本机真实库上完成密钥提取、解密、表结构自省与撤回提示结构校准；前端类型检查与生产构建通过；桌面壳完整编译通过；五个页面在深浅色主题下截图验收通过。
+已由自动化验证的部分：核心库 129 项单测与桌面壳 11 项单测全部通过；本机真实库上完成密钥提取、解密、表结构自省与撤回提示结构校准；前端类型检查与生产构建通过；桌面壳完整编译通过；五个页面在深浅色主题下截图验收通过。
 
 **需要你配合的部分**（建议按此顺序）：
 
@@ -223,7 +223,7 @@ npx tauri build
 
 ### 磁盘占用与维护
 
-Rust 的 `target/` 只是编译缓存，已被 `.gitignore` 忽略，**不是程序数据**。开发时完整调试符号会让 `target/debug` 膨胀到数 GB；本项目已在根 `Cargo.toml` 设置 `[profile.dev] debug = 0`，并让桌面端 `qq_safe_anti_recall_lib` 只生成 `rlib`（Tauri 模板里的 `staticlib` / `cdylib` 是移动端遗留，Windows 上会额外产生约 1 GB 的 `.lib`）。需要彻底清理时运行 `cargo clean`——它会删掉整个 `target/`，**包括里面的安装包**，所以仓库根目录保留了一份 `QQ-safe-anti-recall-0.1.0-setup.exe`；清理后下次打包需重新编译。
+Rust 的 `target/` 只是编译缓存，已被 `.gitignore` 忽略，**不是程序数据**。开发时完整调试符号会让 `target/debug` 膨胀到数 GB；本项目已在根 `Cargo.toml` 设置 `[profile.dev] debug = 0`，并让桌面端 `qq_safe_anti_recall_lib` 只生成 `rlib`（Tauri 模板里的 `staticlib` / `cdylib` 是移动端遗留，Windows 上会额外产生约 1 GB 的 `.lib`）。需要彻底清理时运行 `cargo clean`——它会删掉整个 `target/`，**包括里面的安装包**，所以仓库根目录保留了一份 `QQ-safe-anti-recall-0.2.0-setup.exe`；清理后下次打包需重新编译。
 
 程序运行时的数据都在 `%LOCALAPPDATA%\QQ-safe-anti-recall\`：
 

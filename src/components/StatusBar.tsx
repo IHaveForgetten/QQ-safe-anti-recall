@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { KeyRound, Radio } from "lucide-react";
 import { useApp } from "../app/AppContext";
+import { APP_VERSION } from "../lib/api";
 import { formatBytes, formatTime, maskId } from "../lib/format";
 import { cn } from "../lib/utils";
 
@@ -12,8 +13,6 @@ function useNow(intervalMs = 10_000): number {
   }, [intervalMs]);
   return now;
 }
-
-const APP_VERSION = "0.1.0";
 
 export function describeKeyStatus(accounts: { hasKey: boolean }[]): {
   value: string;

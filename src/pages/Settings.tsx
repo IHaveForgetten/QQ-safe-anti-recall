@@ -8,7 +8,7 @@ import { Switch } from "../components/ui/switch";
 import { SessionPicker } from "../components/SessionPicker";
 import { RecordTypesPicker } from "../components/RecordTypesPicker";
 import { useApp } from "../app/AppContext";
-import { type DataDirInfo, type Settings as SettingsModel } from "../lib/api";
+import { APP_VERSION, type DataDirInfo, type Settings as SettingsModel } from "../lib/api";
 import { formatBytes, maskId } from "../lib/format";
 import { cn } from "../lib/utils";
 
@@ -424,7 +424,7 @@ export function SettingsPage() {
           title="版本"
           description={`消息库 ${(status.accounts.find((a) => a.enabled && a.hasKey) ?? status.accounts.find((a) => a.enabled) ?? status.accounts[0]) ? formatBytes((status.accounts.find((a) => a.enabled && a.hasKey) ?? status.accounts.find((a) => a.enabled) ?? status.accounts[0]).dbBytes) : "尚未发现"}`}
         >
-          <span className="font-mono text-xs text-muted-foreground">QQ-safe-anti-recall v0.1.0</span>
+          <span className="font-mono text-xs text-muted-foreground">QQ-safe-anti-recall v{APP_VERSION}</span>
         </Row>
       </Section>
 

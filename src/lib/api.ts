@@ -4,6 +4,8 @@
  */
 
 export type MonitorState = "idle" | "need_key" | "ready" | "monitoring" | "paused" | "error";
+
+export const APP_VERSION = "0.2.0";
 export type SessionKind = "group" | "private";
 export type Confidence = "exact" | "inferred" | "unknown";
 export type ScanOutcome = "verified" | "not_found" | "not_logged_in";
