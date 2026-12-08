@@ -68,7 +68,7 @@ pub struct DiagnosticsView {
 /// IPC: building the view reads a snapshot, so keep it off the UI thread.
 #[tauri::command]
 pub async fn get_diagnostics(state: tauri::State<'_, crate::state::AppState>) -> crate::state::CmdResult<DiagnosticsView> {
-    let paths = state.paths.clone();
+    let paths = state.paths_snapshot();
     let settings = state.settings_snapshot();
     let status = state.status();
     let stats = state.stats_snapshot();
@@ -79,13 +79,18 @@ pub async fn get_diagnostics(state: tauri::State<'_, crate::state::AppState>) ->
 
 pub fn build(paths: &AppPaths, settings: &Settings, status: &AppStatus, stats: &RuntimeStats) -> DiagnosticsView {
     let install = paths::find_qq_install();
-    let accounts = setup::enabled_accounts(settings);
+    let all_accounts = setup::all_accounts(settings);
+    let enabled_accounts: Vec<_> = all_accounts
+        .iter()
+        .filter(|a| setup::is_enabled(settings, &a.account))
+        .cloned()
+        .collect();
     let credentials = setup::load_credentials(paths);
 
     // Status is the monitor's view of the accounts; fall back to discovery if
     // the monitor has not reported yet.
     let account_views: Vec<AccountView> = if status.accounts.is_empty() {
-        accounts
+        all_accounts
             .iter()
             .map(|a| AccountView {
                 account: mask_id(&a.account),
@@ -93,7 +98,7 @@ pub fn build(paths: &AppPaths, settings: &Settings, status: &AppStatus, stats: &
                 db_path: a.db.display().to_string().replace(&a.account, &mask_id(&a.account)),
                 db_bytes: a.db_bytes,
                 has_key: credentials.contains_key(&a.account),
-                enabled: true,
+                enabled: setup::is_enabled(settings, &a.account),
                 last_verified_at: None,
             })
             .collect()
@@ -134,7 +139,7 @@ pub fn build(paths: &AppPaths, settings: &Settings, status: &AppStatus, stats: &
             .to_string(),
         accounts: account_views,
         key_forms,
-        tables: describe_tables(paths, &accounts, &credentials),
+        tables: describe_tables(paths, &enabled_accounts, &credentials),
         polls: stats.polls,
         full_copies: stats.full_copies,
         last_check_at: status.last_check_at,

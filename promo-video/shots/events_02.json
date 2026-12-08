@@ -1,0 +1,26 @@
+[
+  {
+    "shot": "shot_02_toast_desktop",
+    "t": 0.8,
+    "kind": "pop",
+    "detail": "qq_msg_send"
+  },
+  {
+    "shot": "shot_02_toast_desktop",
+    "t": 2.5,
+    "kind": "pop",
+    "detail": "qq_msg_recalled"
+  },
+  {
+    "shot": "shot_02_toast_desktop",
+    "t": 3.3,
+    "kind": "chime",
+    "detail": "toast_popup"
+  },
+  {
+    "shot": "shot_02_toast_desktop",
+    "t": 6.867,
+    "kind": "click",
+    "detail": "toast_jump"
+  }
+]

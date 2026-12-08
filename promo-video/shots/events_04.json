@@ -1,0 +1,74 @@
+[
+  {
+    "shot": "shot_04_timeline",
+    "t": 1.567,
+    "kind": "click",
+    "detail": "d => [...d.querySelectorAll('button')].f"
+  },
+  {
+    "shot": "shot_04_timeline",
+    "t": 2.5,
+    "kind": "click",
+    "detail": "d => [...d.querySelectorAll('button')].f"
+  },
+  {
+    "shot": "shot_04_timeline",
+    "t": 3.3,
+    "kind": "click",
+    "detail": "d => d.querySelector('input[aria-label=\""
+  },
+  {
+    "shot": "shot_04_timeline",
+    "t": 3.433,
+    "kind": "key",
+    "detail": "评"
+  },
+  {
+    "shot": "shot_04_timeline",
+    "t": 3.533,
+    "kind": "key",
+    "detail": "审"
+  },
+  {
+    "shot": "shot_04_timeline",
+    "t": 4.7,
+    "kind": "click",
+    "detail": "d => d.querySelector('button[aria-label="
+  },
+  {
+    "shot": "shot_04_timeline",
+    "t": 5.533,
+    "kind": "click",
+    "detail": "d => d.querySelector('button[title=\"点击查看"
+  },
+  {
+    "shot": "shot_04_timeline",
+    "t": 6.0,
+    "kind": "pop",
+    "detail": "lightbox_open"
+  },
+  {
+    "shot": "shot_04_timeline",
+    "t": 8.067,
+    "kind": "click",
+    "detail": "d => d.querySelector('button[aria-label="
+  },
+  {
+    "shot": "shot_04_timeline",
+    "t": 8.867,
+    "kind": "click",
+    "detail": "d => [...d.querySelectorAll('button')].f"
+  },
+  {
+    "shot": "shot_04_timeline",
+    "t": 9.867,
+    "kind": "click",
+    "detail": "d => d.querySelector('button.brand-toggl"
+  },
+  {
+    "shot": "shot_04_timeline",
+    "t": 11.733,
+    "kind": "click",
+    "detail": "d => d.querySelector('button.brand-toggl"
+  }
+]

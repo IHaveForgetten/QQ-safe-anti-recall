@@ -28,8 +28,12 @@ pub fn export_recalls(
     let Some((_, extension)) = FORMATS.iter().find(|(name, _)| *name == format) else {
         return Err("不支持的导出格式".into());
     };
+    let app_paths = state.paths_snapshot();
     let archive = state.archive().map_err(cmd_err)?;
     let mut events = all_events(&archive, filter.unwrap_or_default())?;
+    for event in &mut events {
+        qq_safe_anti_recall_core::media::reanchor_content(&app_paths.root, &mut event.content);
+    }
     // "Only record these people" also decides what may leave the app.
     if let Some(list) = &state.settings_snapshot().record_sessions {
         events.retain(|e| list.iter().any(|s| s == &qq_safe_anti_recall_core::model::session_key(e.session_kind, &e.session_id)));
@@ -37,7 +41,7 @@ pub fn export_recalls(
 
     // Every format may refer to `media/<name>`; HTML additionally embeds the
     // bytes so the single file stays viewable on its own.
-    let dir = state.paths.root.join("exports");
+    let dir = app_paths.root.join("exports");
     fs::create_dir_all(&dir).map_err(cmd_err)?;
     copy_media(&events, &dir.join("media"));
 
@@ -80,14 +84,15 @@ pub fn export_chat(
         return Err("不支持的导出格式".into());
     };
     let filter = filter.unwrap_or_default();
+    let app_paths = state.paths_snapshot();
     let archive = state.archive().map_err(cmd_err)?;
     let settings = state.settings_snapshot();
-    let credentials = setup::load_credentials(&state.paths);
+    let credentials = setup::load_credentials(&app_paths);
 
     let mut messages: Vec<ChatMessage> = Vec::new();
     for account in setup::enabled_accounts(&settings) {
         let Some(credential) = credentials.get(&account.account) else { continue };
-        let snapshot = state.paths.snapshot_db(&account.account);
+        let snapshot = app_paths.snapshot_db(&account.account);
         let chunk = chat::read_chat(
             &account.account,
             &snapshot.db,
@@ -95,7 +100,7 @@ pub fn export_chat(
             credential,
             &archive,
             &filter,
-            &state.paths.root,
+            &app_paths.root,
         )
         .map_err(cmd_err)?;
         messages.extend(chunk);
@@ -106,7 +111,7 @@ pub fn export_chat(
     }
     messages.sort_by(|a, b| a.sent_at.cmp(&b.sent_at).then(a.row_key.cmp(&b.row_key)));
 
-    let dir = state.paths.root.join("exports");
+    let dir = app_paths.root.join("exports");
     fs::create_dir_all(&dir).map_err(cmd_err)?;
     prepare_media(&mut messages, &dir.join("media"));
 

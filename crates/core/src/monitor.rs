@@ -100,6 +100,9 @@ impl Drop for Monitor {
 struct Engine {
     paths: AppPaths,
     settings: Settings,
+    /// All discovered accounts (including disabled ones) paired with whether a key is stored,
+    /// ordered most recently active first.
+    discovered: Vec<(crate::paths::AccountDb, bool)>,
     /// Enabled accounts only, most recently active first.
     accounts: Vec<AccountRuntime>,
     paused: bool,
@@ -118,6 +121,7 @@ impl Engine {
         Self {
             paths,
             settings,
+            discovered: Vec::new(),
             accounts: Vec::new(),
             paused: false,
             failures: HashMap::new(),
@@ -137,10 +141,17 @@ impl Engine {
     /// what was already learned about accounts that stay enabled.
     fn sync_accounts(&mut self) {
         let stored = setup::load_credentials(&self.paths);
-        let discovered = setup::enabled_accounts(&self.settings);
+        let all = setup::all_accounts(&self.settings);
+        self.discovered = all
+            .iter()
+            .map(|info| (info.clone(), stored.contains_key(&info.account)))
+            .collect();
         let mut old = std::mem::take(&mut self.accounts);
-        let mut next = Vec::with_capacity(discovered.len());
-        for info in discovered {
+        let mut next = Vec::new();
+        for info in all {
+            if !setup::is_enabled(&self.settings, &info.account) {
+                continue;
+            }
             let account = info.account.clone();
             let credential = stored.get(&account).cloned();
             match old.iter().position(|r| r.account() == account) {
@@ -283,11 +294,35 @@ impl Engine {
 
     fn status(&self, counts: (i64, i64)) -> AppStatus {
         let (state, message) = self.state(Instant::now());
-        AppStatus {
-            state,
-            message,
-            accounts: self
-                .accounts
+        let accounts = if !self.discovered.is_empty() {
+            self.discovered
+                .iter()
+                .map(|(info, has_stored_key)| {
+                    if let Some(r) = self.accounts.iter().find(|r| r.account() == info.account) {
+                        AccountStatus {
+                            account: r.account().to_string(),
+                            masked: mask_id(r.account()),
+                            db_path: r.info.db.display().to_string(),
+                            db_bytes: live_db_bytes(&r.info.db),
+                            has_key: r.credential.is_some(),
+                            enabled: true,
+                            last_verified_at: r.last_verified_at,
+                        }
+                    } else {
+                        AccountStatus {
+                            account: info.account.clone(),
+                            masked: mask_id(&info.account),
+                            db_path: info.db.display().to_string(),
+                            db_bytes: live_db_bytes(&info.db),
+                            has_key: *has_stored_key,
+                            enabled: false,
+                            last_verified_at: None,
+                        }
+                    }
+                })
+                .collect()
+        } else {
+            self.accounts
                 .iter()
                 .map(|r| AccountStatus {
                     account: r.account().to_string(),
@@ -298,7 +333,12 @@ impl Engine {
                     enabled: true,
                     last_verified_at: r.last_verified_at,
                 })
-                .collect(),
+                .collect()
+        };
+        AppStatus {
+            state,
+            message,
+            accounts,
             last_check_at: self.last_check_at,
             last_check_ms: self.last_check_ms,
             archived_messages: counts.0,
@@ -500,6 +540,64 @@ mod tests {
         assert_eq!(status.message.as_deref(), Some("1 个账号监控中，2 个待就绪"));
         let flags: Vec<bool> = status.accounts.iter().map(|a| a.has_key).collect();
         assert_eq!(flags, vec![true, false, false]);
+    }
+
+    #[test]
+    fn sync_accounts_keeps_disabled_accounts_in_status_with_enabled_flag() {
+        use crate::testutil::{self, Fixture, GROUP_TABLE};
+
+        let dir = tempfile::tempdir().unwrap();
+        let tencent = dir.path().join("Tencent Files");
+        for (id, delay) in [("100001", false), ("200002", true)] {
+            if delay {
+                std::thread::sleep(Duration::from_millis(30));
+            }
+            let fx = Fixture::new(&tencent, id);
+            {
+                let c = fx.open();
+                c.execute_batch(GROUP_TABLE).unwrap();
+                testutil::insert_message(&c, 1, "9", "zhang", 10, Some(&testutil::text_body("hi")));
+            }
+            fx.publish();
+        }
+
+        let paths = AppPaths::new(dir.path().join("app"));
+        paths.ensure_dirs().unwrap();
+        let cred = crate::cipher::DbCredential::new("00".repeat(32), "00".repeat(16));
+        paths
+            .secrets()
+            .save(&secret::key_file_name("100001"), &serde_json::to_vec(&cred).unwrap())
+            .unwrap();
+
+        let settings = Settings {
+            tencent_files_dir: Some(tencent.to_string_lossy().into_owned()),
+            enabled_accounts: vec!["100001".into()],
+            ..Settings::default()
+        };
+        let mut e = Engine::new(paths, settings);
+        e.sync_accounts();
+
+        // Only enabled accounts get a runtime and affect monitor state.
+        assert_eq!(e.accounts.len(), 1);
+        assert_eq!(e.accounts[0].account(), "100001");
+        assert_eq!(e.state(Instant::now()).0, MonitorState::Monitoring);
+
+        // Status still reports all discovered accounts so the user can re-enable disabled ones.
+        let status = e.status((0, 0));
+        assert_eq!(status.accounts.len(), 2);
+        let a1 = status.accounts.iter().find(|a| a.account == "100001").unwrap();
+        let a2 = status.accounts.iter().find(|a| a.account == "200002").unwrap();
+        assert!(a1.enabled && a1.has_key);
+        assert!(!a2.enabled && !a2.has_key);
+
+        // Re-enabling updates the runtime list accordingly.
+        e.apply_settings(Settings {
+            tencent_files_dir: Some(tencent.to_string_lossy().into_owned()),
+            enabled_accounts: Vec::new(),
+            ..Settings::default()
+        });
+        assert_eq!(e.accounts.len(), 2);
+        assert!(e.status((0, 0)).accounts.iter().all(|a| a.enabled));
     }
 
     #[test]

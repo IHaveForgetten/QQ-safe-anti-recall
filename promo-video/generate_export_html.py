@@ -63,7 +63,7 @@ def build_demo_events() -> list[dict]:
             "senderId": "1483920615",
             "senderName": "我",
             "senderIsSelf": True,
-            "content": {"kind": "text", "text": "周四晚发布 v0.1.0 安装包，已经跑过 115 项核心单测了"},
+            "content": {"kind": "text", "text": "周四晚发布 v0.1.0 安装包，已经跑过 123 项核心单测了"},
             "sentAt": t - 1720,
             "recalledAt": 0,
             "recallerId": None,

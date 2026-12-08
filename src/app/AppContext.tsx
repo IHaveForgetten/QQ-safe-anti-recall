@@ -53,6 +53,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const backend = useMemo(() => getBackend(), []);
   const [status, setStatus] = useState<AppStatus>(DEFAULT_STATUS);
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
+  const settingsRef = useRef<Settings>(DEFAULT_SETTINGS);
   const [phase, setPhaseState] = useState<Phase>(() => readStoredPhase());
   const [scanning, setScanning] = useState<ScanProgressView | null>(null);
   const [recallVersion, setRecallVersion] = useState(0);
@@ -66,7 +67,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
       (error) => console.error("读取状态失败", error),
     );
     backend.getSettings().then(
-      (next) => active && setSettings(next),
+      (next) => {
+        if (!active) return;
+        settingsRef.current = next;
+        setSettings(next);
+      },
       (error) => console.error("读取设置失败", error),
     );
     const offs = [
@@ -112,11 +117,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const updateSettings = useCallback(
     async (patch: Partial<Settings>) => {
-      const next = await backend.updateSettings({ ...settings, ...patch });
+      const merged = { ...settingsRef.current, ...patch };
+      settingsRef.current = merged;
+      const next = await backend.updateSettings(merged);
+      settingsRef.current = next;
       setSettings(next);
       return next;
     },
-    [backend, settings],
+    [backend],
   );
 
   const toggleMonitoring = useCallback(async () => {

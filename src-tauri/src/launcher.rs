@@ -148,7 +148,8 @@ pub fn launch_qq(paths: &AppPaths) -> Result<String, String> {
 pub fn activate(app: &AppHandle<Wry>) {
     LAUNCHER_ACTIVE.store(true, Ordering::SeqCst);
     if let Some(state) = app.try_state::<AppState>() {
-        match launch_qq(&state.paths) {
+        let paths = state.paths_snapshot();
+        match launch_qq(&paths) {
             Ok(target) => tracing::info!(target = %target, "QQ started by QQ-safe-anti-recall"),
             Err(error) => tracing::warn!(error = %error, "QQ could not be started"),
         }

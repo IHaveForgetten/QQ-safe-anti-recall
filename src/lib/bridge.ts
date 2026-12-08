@@ -36,6 +36,8 @@ export function createMockBackend(): MockBackend {
 
   let recalls = sampleRecalls();
   let settings: Settings = { ...SAMPLE_SETTINGS };
+  const defaultDataDir = "C:\\Users\\VOS-User\\AppData\\Local\\QQ-safe-anti-recall";
+  let dataDir = defaultDataDir;
   let setupDone = !new URLSearchParams(window.location.search).has("setup");
   let status: AppStatus = sampleStatus(setupDone);
   let launcherInstalled = false;
@@ -127,6 +129,15 @@ export function createMockBackend(): MockBackend {
     getSettings: async () => settings,
     updateSettings: async (next) => {
       settings = { ...next };
+      const all = settings.enabledAccounts.length === 0;
+      status = {
+        ...status,
+        accounts: status.accounts.map((a) => ({
+          ...a,
+          enabled: all || settings.enabledAccounts.includes(a.account),
+        })),
+      };
+      emitStatus();
       return settings;
     },
     clearArchive: async () => {
@@ -135,8 +146,23 @@ export function createMockBackend(): MockBackend {
       emitStatus();
     },
     getDiagnostics: async (): Promise<Diagnostics> => sampleDiagnostics(status),
-    saveDiagnostics: async () => "C:\\Users\\VOS-User\\AppData\\Local\\QQ-safe-anti-recall\\diagnostics.json",
+    saveDiagnostics: async () => `${dataDir}\\diagnostics.json`,
     openDataDir: async () => undefined,
+    getDataDir: async () => ({
+      current: dataDir,
+      defaultDir: defaultDataDir,
+      isCustom: dataDir !== defaultDataDir,
+    }),
+    pickFolder: async (_title, initialDir) => initialDir || "D:\\QQ-safe-anti-recall-data",
+    setDataDir: async (path) => {
+      const next = path?.trim();
+      dataDir = next ? next : defaultDataDir;
+      return {
+        current: dataDir,
+        defaultDir: defaultDataDir,
+        isCustom: dataDir !== defaultDataDir,
+      };
+    },
     setPhase: async () => undefined,
     focusRecall: async () => undefined,
     dismissToast: async () => undefined,

@@ -1,0 +1,56 @@
+[
+  {
+    "shot": "shot_05_export",
+    "t": 0.967,
+    "kind": "click",
+    "detail": "d => [...d.querySelectorAll('section[ari"
+  },
+  {
+    "shot": "shot_05_export",
+    "t": 1.567,
+    "kind": "chime",
+    "detail": "export_done"
+  },
+  {
+    "shot": "shot_05_export",
+    "t": 2.5,
+    "kind": "whoosh",
+    "detail": "switch_html"
+  },
+  {
+    "shot": "shot_05_export",
+    "t": 3.767,
+    "kind": "click",
+    "detail": "d => d.querySelector('.session-item[data"
+  },
+  {
+    "shot": "shot_05_export",
+    "t": 5.233,
+    "kind": "click",
+    "detail": "d => d.querySelector('.session-item[data"
+  },
+  {
+    "shot": "shot_05_export",
+    "t": 6.033,
+    "kind": "click",
+    "detail": "d => d.getElementById('themeBtn')"
+  },
+  {
+    "shot": "shot_05_export",
+    "t": 6.967,
+    "kind": "click",
+    "detail": "d => d.getElementById('msgSearch')"
+  },
+  {
+    "shot": "shot_05_export",
+    "t": 7.1,
+    "kind": "key",
+    "detail": "撤"
+  },
+  {
+    "shot": "shot_05_export",
+    "t": 7.2,
+    "kind": "key",
+    "detail": "回"
+  }
+]

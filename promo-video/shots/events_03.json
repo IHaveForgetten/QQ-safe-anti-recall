@@ -1,0 +1,32 @@
+[
+  {
+    "shot": "shot_03_wizard",
+    "t": 2.6,
+    "kind": "click",
+    "detail": "d => [...d.querySelectorAll('button')].f"
+  },
+  {
+    "shot": "shot_03_wizard",
+    "t": 4.267,
+    "kind": "click",
+    "detail": "d => [...d.querySelectorAll('button')].f"
+  },
+  {
+    "shot": "shot_03_wizard",
+    "t": 6.467,
+    "kind": "chime",
+    "detail": "key_verified"
+  },
+  {
+    "shot": "shot_03_wizard",
+    "t": 7.8,
+    "kind": "click",
+    "detail": "d => [...d.querySelectorAll('button')].f"
+  },
+  {
+    "shot": "shot_03_wizard",
+    "t": 9.733,
+    "kind": "click",
+    "detail": "d => [...d.querySelectorAll('button')].f"
+  }
+]

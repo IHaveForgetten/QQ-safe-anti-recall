@@ -1,5 +1,5 @@
-import { useState, type ReactNode } from "react";
-import { Bell, Database, Filter, FolderOpen, KeyRound, MonitorSmartphone, ShieldCheck, Trash2, Users, type LucideIcon } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
+import { Bell, Database, Filter, FolderOpen, KeyRound, LoaderCircle, MonitorSmartphone, RotateCcw, ShieldCheck, Trash2, Users, type LucideIcon } from "lucide-react";
 import { Button } from "../components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../components/ui/dialog";
 import { Input } from "../components/ui/input";
@@ -8,12 +8,36 @@ import { Switch } from "../components/ui/switch";
 import { SessionPicker } from "../components/SessionPicker";
 import { RecordTypesPicker } from "../components/RecordTypesPicker";
 import { useApp } from "../app/AppContext";
-import { type Settings as SettingsModel } from "../lib/api";
+import { type DataDirInfo, type Settings as SettingsModel } from "../lib/api";
 import { formatBytes, maskId } from "../lib/format";
 import { cn } from "../lib/utils";
 
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 const DEFAULT_QUIET: [string, string] = ["22:00", "08:00"];
+
+/**
+ * Compute the next `enabledAccounts` list after toggling one discovered account.
+ * Returns `null` when the toggle would leave zero monitored accounts.
+ * Keep `[]` to represent "all discovered accounts enabled".
+ */
+export function nextEnabledAccounts(
+  allAccounts: string[],
+  currentEnabled: string[],
+  account: string,
+  on: boolean,
+): string[] | null {
+  const uniqueAll = Array.from(new Set(allAccounts));
+  if (uniqueAll.length === 0) return null;
+  const active =
+    currentEnabled.length === 0
+      ? uniqueAll
+      : uniqueAll.filter((id) => currentEnabled.includes(id));
+  const next = on
+    ? Array.from(new Set([...active, account]))
+    : active.filter((id) => id !== account);
+  if (next.length === 0) return null;
+  return uniqueAll.every((id) => next.includes(id)) ? [] : next;
+}
 
 function Section({ icon: Icon, title, description, children }: { icon: LucideIcon; title: string; description: string; children: ReactNode }) {
   return (
@@ -52,6 +76,30 @@ export function SettingsPage() {
   const [dirtyDir, setDirtyDir] = useState(false);
   const [quietStart, setQuietStart] = useState(settings.quietStart ?? DEFAULT_QUIET[0]);
   const [quietEnd, setQuietEnd] = useState(settings.quietEnd ?? DEFAULT_QUIET[1]);
+  const [dataDirInfo, setDataDirInfo] = useState<DataDirInfo | null>(null);
+  const [dataDirInput, setDataDirInput] = useState("");
+  const [pickingDir, setPickingDir] = useState(false);
+  const [migratingDir, setMigratingDir] = useState(false);
+  const [confirmRelocate, setConfirmRelocate] = useState<{ mode: "custom"; path: string } | { mode: "default" } | null>(null);
+  const [dirError, setDirError] = useState<string | null>(null);
+  const [dirSuccess, setDirSuccess] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    backend.getDataDir().then(
+      (info) => {
+        if (!active) return;
+        setDataDirInfo(info);
+        setDataDirInput(info.current);
+      },
+      (error) => {
+        if (active) setDirError(String(error));
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [backend]);
 
   const quietOn = settings.quietStart != null && settings.quietEnd != null;
   const quietValid = TIME.test(quietStart) && TIME.test(quietEnd);
@@ -81,12 +129,15 @@ export function SettingsPage() {
     if (quietOn && TIME.test(start) && TIME.test(end)) saveQuiet(start, end);
   };
 
+  const allAccountIds = status.accounts.map((a) => a.account);
+  const activeAccountIds =
+    settings.enabledAccounts.length === 0
+      ? allAccountIds
+      : allAccountIds.filter((id) => settings.enabledAccounts.includes(id));
+
   const toggleAccount = (account: string, on: boolean) => {
-    const kept = settings.enabledAccounts.filter((a) => a !== account);
-    const next = on ? [...kept, account] : kept;
-    // Selecting every account is the same as having no restriction.
-    const every = status.accounts.length > 0 && status.accounts.every((a) => next.includes(a.account));
-    set("enabledAccounts", every || next.length === 0 ? [] : next);
+    const next = nextEnabledAccounts(allAccountIds, settings.enabledAccounts, account, on);
+    if (next !== null) set("enabledAccounts", next);
   };
 
   const saveDir = () => {
@@ -98,6 +149,52 @@ export function SettingsPage() {
   const clearArchive = () => {
     setConfirmClear(false);
     backend.clearArchive().catch((error) => console.error("清空归档失败", error));
+  };
+
+  const trimmedDataDir = dataDirInput.trim();
+  const canMigrateDataDir =
+    !migratingDir &&
+    !pickingDir &&
+    Boolean(dataDirInfo) &&
+    Boolean(trimmedDataDir) &&
+    trimmedDataDir !== dataDirInfo?.current;
+
+  const browseDataDir = async () => {
+    setPickingDir(true);
+    setDirError(null);
+    try {
+      const picked = await backend.pickFolder(
+        "选择数据存储位置",
+        trimmedDataDir || dataDirInfo?.current || null,
+      );
+      if (picked) {
+        setDataDirInput(picked);
+        setDirSuccess(null);
+      }
+    } catch (error) {
+      setDirError(String(error));
+    } finally {
+      setPickingDir(false);
+    }
+  };
+
+  const runRelocate = async () => {
+    const target = confirmRelocate;
+    if (!target) return;
+    setConfirmRelocate(null);
+    setMigratingDir(true);
+    setDirError(null);
+    setDirSuccess(null);
+    try {
+      const next = await backend.setDataDir(target.mode === "default" ? null : target.path);
+      setDataDirInfo(next);
+      setDataDirInput(next.current);
+      setDirSuccess("数据已迁移并立即生效；运行日志将在下次重启后写入新目录。");
+    } catch (error) {
+      setDirError(String(error));
+    } finally {
+      setMigratingDir(false);
+    }
   };
 
   return (
@@ -146,15 +243,21 @@ export function SettingsPage() {
             aria-label="检查间隔"
           />
         </Row>
-        <Row title="监控的账号" description="默认监控本机所有已登录的账号，关掉开关可排除某个账号。">
+        <Row title="监控的账号" description="默认监控本机所有已发现的账号，关掉开关可排除不使用的账号（至少保留 1 个；如需全部暂停请点顶部状态胶囊）。">
           <div className="flex flex-col items-end gap-2.5">
             {status.accounts.length === 0 && <span className="text-xs text-muted-foreground">尚未发现账号</span>}
             {status.accounts.map((a) => {
               const on = settings.enabledAccounts.length === 0 || settings.enabledAccounts.includes(a.account);
               return (
                 <label key={a.account} className="flex cursor-pointer items-center gap-2.5 text-sm">
+                  {!a.hasKey && <span className="text-[11px] text-muted-foreground/80">待提取</span>}
                   <span className="font-mono text-xs text-muted-foreground">{maskId(a.account)}</span>
-                  <Switch checked={on} onCheckedChange={(v) => toggleAccount(a.account, v)} aria-label={`监控账号 ${a.masked}`} />
+                  <Switch
+                    checked={on}
+                    disabled={on && activeAccountIds.length <= 1}
+                    onCheckedChange={(v) => toggleAccount(a.account, v)}
+                    aria-label={`监控账号 ${a.masked}`}
+                  />
                 </label>
               );
             })}
@@ -230,6 +333,63 @@ export function SettingsPage() {
             aria-label="保留天数"
           />
         </Row>
+        <div className="py-3.5">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="min-w-0">
+              <div className="text-sm font-medium">数据存储位置</div>
+              <div className="mt-0.5 text-xs leading-5 text-muted-foreground">
+                归档库、密钥、保全图片、快照与导出文件的存放位置。支持迁移到其他磁盘以节省 C 盘空间。
+              </div>
+            </div>
+            {dataDirInfo?.isCustom && (
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={migratingDir || pickingDir}
+                onClick={() => {
+                  setDirError(null);
+                  setDirSuccess(null);
+                  setConfirmRelocate({ mode: "default" });
+                }}
+              >
+                <RotateCcw />
+                恢复默认
+              </Button>
+            )}
+          </div>
+          <div className="mt-2.5 flex flex-wrap items-center gap-2">
+            <Input
+              value={dataDirInput}
+              onChange={(e) => {
+                setDataDirInput(e.target.value);
+                setDirError(null);
+                setDirSuccess(null);
+              }}
+              disabled={migratingDir}
+              placeholder={dataDirInfo?.defaultDir ?? "正在读取当前存储位置…"}
+              className="min-w-[260px] flex-1 font-mono text-xs"
+              aria-label="数据存储位置"
+            />
+            <Button size="sm" variant="outline" onClick={() => void browseDataDir()} disabled={migratingDir || pickingDir}>
+              <FolderOpen />
+              {pickingDir ? "选择中…" : "浏览…"}
+            </Button>
+            <Button
+              size="sm"
+              disabled={!canMigrateDataDir}
+              onClick={() => {
+                setDirError(null);
+                setDirSuccess(null);
+                setConfirmRelocate({ mode: "custom", path: trimmedDataDir });
+              }}
+            >
+              {migratingDir && <LoaderCircle className="animate-spin" />}
+              {migratingDir ? "正在迁移…" : "迁移位置"}
+            </Button>
+          </div>
+          {dirError && <p className="mt-2 text-xs text-destructive">{dirError}</p>}
+          {dirSuccess && <p className="mt-2 text-xs text-success">{dirSuccess}</p>}
+        </div>
         <Row title="打开数据目录" description={`归档、日志和快照都在这里，当前已留存 ${status.archivedMessages.toLocaleString("zh-CN")} 条消息。`}>
           <Button size="sm" variant="outline" onClick={() => void backend.openDataDir().catch((error) => console.error("打开目录失败", error))}>
             <FolderOpen />
@@ -260,7 +420,10 @@ export function SettingsPage() {
             打开向导
           </Button>
         </Row>
-        <Row title="版本" description={`消息库 ${status.accounts[0] ? formatBytes(status.accounts[0].dbBytes) : "尚未发现"}`}>
+        <Row
+          title="版本"
+          description={`消息库 ${(status.accounts.find((a) => a.enabled && a.hasKey) ?? status.accounts.find((a) => a.enabled) ?? status.accounts[0]) ? formatBytes((status.accounts.find((a) => a.enabled && a.hasKey) ?? status.accounts.find((a) => a.enabled) ?? status.accounts[0]).dbBytes) : "尚未发现"}`}
+        >
           <span className="font-mono text-xs text-muted-foreground">QQ-safe-anti-recall v0.1.0</span>
         </Row>
       </Section>
@@ -280,6 +443,31 @@ export function SettingsPage() {
             </DialogClose>
             <Button variant="destructive" onClick={clearArchive}>
               确认清空
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={confirmRelocate != null} onOpenChange={(open) => !open && setConfirmRelocate(null)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>{confirmRelocate?.mode === "default" ? "恢复默认存储位置？" : "迁移数据存储位置？"}</DialogTitle>
+            <DialogDescription>
+              将把加密归档、密钥、保全图片、快照与设置迁移到：
+            </DialogDescription>
+          </DialogHeader>
+          <div className="rounded-md border border-border bg-muted/50 px-3 py-2 font-mono text-xs break-all text-foreground">
+            {confirmRelocate?.mode === "default" ? dataDirInfo?.defaultDir : confirmRelocate?.path}
+          </div>
+          <p className="text-xs leading-5 text-muted-foreground">
+            迁移期间监控会短暂停顿，程序在校验新位置可正常解密后才会清理旧目录中的数据文件（不会改动程序本体或安装包）。
+          </p>
+          <DialogFooter>
+            <DialogClose asChild>
+              <Button variant="secondary">取消</Button>
+            </DialogClose>
+            <Button onClick={() => void runRelocate()}>
+              确认迁移
             </Button>
           </DialogFooter>
         </DialogContent>

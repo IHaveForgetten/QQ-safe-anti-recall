@@ -231,6 +231,14 @@ impl Archive {
         Archive::open(path, &key)
     }
 
+    /// Flush the WAL back into the main database file so the archive can be
+    /// moved or copied cleanly across directories or drives.
+    pub fn checkpoint_truncate(&self) -> CoreResult<()> {
+        self.conn
+            .execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")
+            .map_err(|e| CoreError::Archive(format!("无法刷新归档写入缓冲区：{e}")))
+    }
+
     /// Create or open the archive with an explicit 32-byte key.
     pub fn open(path: &Path, key: &[u8]) -> CoreResult<Archive> {
         if key.len() != 32 {

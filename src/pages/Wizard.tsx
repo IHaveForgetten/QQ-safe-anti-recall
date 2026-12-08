@@ -55,7 +55,9 @@ export function WizardPage() {
     void loadEnvironment();
   }, [backend, status.state]);
 
-  const accounts = diag?.accounts ?? status.accounts;
+  const allAccounts = diag?.accounts ?? status.accounts;
+  const enabledAccounts = allAccounts.filter((a) => a.enabled);
+  const accounts = enabledAccounts.length > 0 ? enabledAccounts : allAccounts;
   const readyAccounts = accounts.filter((a) => a.hasKey).length;
   const anyReady = readyAccounts > 0;
   const allReady = accounts.length > 0 && readyAccounts === accounts.length;

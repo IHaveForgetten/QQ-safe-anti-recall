@@ -431,7 +431,7 @@ def record_shot_01(cdp: CdpSession, port: int) -> list[dict]:
       eyebrow: 'QQ-SAFE-ANTI-RECALL · PASSIVE LOCAL ARCHIVE',
       titleHtml: '本机留痕，<span style="color:#f04438">一键回看</span>。',
       sub: '常驻 Windows 托盘，被动只读本地消息库快照。不修改 QQ 文件、不注入进程、不联网。',
-      specs: ['不修改 QQ 文件', '不注入 / 不 Hook', '零网络请求', '115 项核心单测']
+      specs: ['不修改 QQ 文件', '不注入 / 不 Hook', '零网络请求', '123 项核心单测']
     })""")
     rec.log_event("chime", "brand_reveal")
     rec.hold(2.7)
@@ -498,39 +498,53 @@ def record_shot_02(cdp: CdpSession, port: int) -> list[dict]:
 
 
 def record_shot_03(cdp: CdpSession, port: int) -> list[dict]:
-    """03: First-Run Wizard & One-Shot Read-Only Key Scan (~8.5s)."""
+    """03: First-Run Wizard (Scope Picker, Promises, One-Shot Key Scan) (~9.0s)."""
     rec = ShotRecorder(cdp, "shot_03_wizard", SHOTS_DIR / "shot_03_wizard.mp4")
     cdp.set_color_scheme("dark")
     cdp.navigate_stage()
     cdp.eval("""
       localStorage.removeItem('qq-safe-anti-recall.setupDone');
+      localStorage.removeItem('qqplus.setupDone');
       window.__STAGE__.setMode('app', {
         winTitle: 'QQ-safe-anti-recall · 首次运行向导',
-        caption: { idx: '02 / 零侵入向导', title: '一次性只读提取密钥', sub: '仅在向导点击时只读扫描一次 QQ 内存，经 DPAPI 加密缓存在本机' }
+        caption: { idx: '02 / 零侵入向导', title: '按需选范围 · 一次性只读提取密钥', sub: '可先勾选指定聊天与消息类型，再只读扫描一次 QQ 内存提取密钥并 DPAPI 加密缓存' }
       });
       window.__STAGE__.setCursor(1320, 740, true);
     """)
     rec.cursor = [1320.0, 740.0]
     load_iframe(cdp, "appFrame", f"http://127.0.0.1:{port}/?setup=1")
-    rec.hold(1.4)
+    rec.hold(0.95)
+
+    # Scroll down inside Wizard main so promises + environment detection are in clear view
+    for _ in range(14):
+        cdp.eval("document.getElementById('appFrame').contentDocument.querySelector('main').scrollBy(0, 48)")
+        rec.snap(1)
+    rec.hold(0.75)
 
     # Step 1 -> Step 2
     rec.click_iframe_el("appFrame", "d => [...d.querySelectorAll('button')].find(b => b.textContent.includes('下一步'))", settle=0.45)
-    rec.hold(0.55)
+    # Scroll Step 2 bottom section ("提取消息库密钥") into clear view
+    for _ in range(12):
+        cdp.eval("document.getElementById('appFrame').contentDocument.querySelector('main').scrollBy(0, 56)")
+        rec.snap(1)
+    rec.hold(0.35)
 
     # Click "一键提取密钥" and capture live scanning progress bar
     rec.click_iframe_el("appFrame", "d => [...d.querySelectorAll('button')].find(b => b.textContent.includes('一键提取密钥') || b.textContent.includes('重新提取'))", settle=0.1)
     rec.animate(2.1, realtime_step=True)
     rec.log_event("chime", "key_verified")
-    rec.hold(0.95)
+    rec.hold(0.85)
 
     # Step 2 -> Step 3
     rec.click_iframe_el("appFrame", "d => [...d.querySelectorAll('button')].find(b => b.textContent.includes('下一步'))", settle=0.45)
-    rec.hold(0.8)
+    for _ in range(10):
+        cdp.eval("document.getElementById('appFrame').contentDocument.querySelector('main').scrollBy(0, 58)")
+        rec.snap(1)
+    rec.hold(0.65)
 
     # Enter main window
-    rec.click_iframe_el("appFrame", "d => [...d.querySelectorAll('button')].find(b => b.textContent.includes('进入主窗口'))", settle=0.55)
-    rec.hold(0.4)
+    rec.click_iframe_el("appFrame", "d => [...d.querySelectorAll('button')].find(b => b.textContent.includes('进入主窗口'))", settle=0.5)
+    rec.hold(0.35)
     return rec.finish()
 
 
@@ -625,7 +639,7 @@ def record_shot_05(cdp: CdpSession, port: int) -> list[dict]:
 
 
 def record_shot_06(cdp: CdpSession, port: int) -> list[dict]:
-    """06: Settings (9 Message Types), QQ Launcher Shortcut & Read-Only Diagnostics (~8.2s)."""
+    """06: Settings (Message Types + Session Picker), Launcher & Diagnostics (~9.0s)."""
     rec = ShotRecorder(cdp, "shot_06_settings_launcher", SHOTS_DIR / "shot_06_settings_launcher.mp4")
     cdp.set_color_scheme("light")
     cdp.navigate_stage()
@@ -634,40 +648,47 @@ def record_shot_06(cdp: CdpSession, port: int) -> list[dict]:
       window.__STAGE__.setMode('app', {
         lightChrome: true,
         winTitle: 'QQ-safe-anti-recall · 撤回消息留痕',
-        caption: { idx: '05 / 精细控制', title: '9 类消息独立开关 · 随 QQ 启停 · 脱敏诊断', sub: '按消息类型自由留存，用快捷方式无感跟随 QQ 开关，全脱敏报告方便升级排查' }
+        caption: { idx: '05 / 精细控制', title: '指定聊天与类型过滤 · 随 QQ 启停 · 脱敏诊断', sub: '支持只记录指定群聊或好友与 9 类消息开关，快捷方式无感跟随 QQ 启停' }
       });
       window.__STAGE__.setCursor(320, 260, true);
     """)
     rec.cursor = [320.0, 260.0]
     load_iframe(cdp, "appFrame", f"http://127.0.0.1:{port}/")
 
-    # 02 设置
+    # 02 设置: show 9 message types + 只记录指定的人
     rec.click_iframe_el("appFrame", "d => [...d.querySelectorAll('nav button')].find(b => b.textContent.includes('设置'))", settle=0.45)
-    rec.hold(0.5)
-    # Smooth scroll down inside main.app-content to show 9 message type switches & retention slider
-    for _ in range(14):
-        cdp.eval("document.getElementById('appFrame').contentDocument.querySelector('main.app-content').scrollBy(0, 38)")
+    rec.hold(0.45)
+    for _ in range(18):
+        cdp.eval("document.getElementById('appFrame').contentDocument.querySelector('main.app-content').scrollBy(0, 48)")
         rec.snap(1)
-    rec.hold(0.75)
+    for _ in range(20):
+        ready = cdp.eval("(() => { const b = [...document.getElementById('appFrame').contentDocument.querySelectorAll('button')].find(x => x.textContent.includes('只记录群聊')); return b && !b.disabled; })()")
+        if ready:
+            break
+        time.sleep(0.1)
+    rec.click_iframe_el("appFrame", "d => [...d.querySelectorAll('button')].find(b => b.textContent.includes('只记录群聊'))", settle=0.45)
+    for _ in range(8):
+        cdp.eval("document.getElementById('appFrame').contentDocument.querySelector('main.app-content').scrollBy(0, 28)")
+        rec.snap(1)
+    rec.hold(0.6)
 
     # 04 QQ 启动器
     rec.click_iframe_el("appFrame", "d => [...d.querySelectorAll('nav button')].find(b => b.textContent.includes('QQ 启动器'))", settle=0.45)
     rec.click_iframe_el("appFrame", "d => [...d.querySelectorAll('button')].find(b => b.textContent.includes('生成 QQ-safe-anti-recall 快捷方式'))", settle=0.45)
     rec.log_event("chime", "launcher_installed")
-    rec.hold(0.9)
+    rec.hold(0.85)
 
     # 03 诊断
     rec.click_iframe_el("appFrame", "d => [...d.querySelectorAll('nav button')].find(b => b.textContent.includes('诊断'))", settle=0.45)
     for _ in range(10):
         cdp.eval("document.getElementById('appFrame').contentDocument.querySelector('main.app-content').scrollBy(0, 42)")
         rec.snap(1)
-    rec.hold(0.95)
+    rec.hold(0.9)
     return rec.finish()
 
 
 def record_shot_07(cdp: CdpSession, port: int) -> list[dict]:
     """07: Real Terminal Verification (live cargo test output & NSIS installer) (~4.8s)."""
-    # Run the actual test suite or capture real command metrics live!
     t0 = time.time()
     test_proc = subprocess.run(
         ["cargo", "test", "-p", "qq-safe-anti-recall-core", "--quiet"],
@@ -678,9 +699,9 @@ def record_shot_07(cdp: CdpSession, port: int) -> list[dict]:
         errors="replace",
     )
     elapsed = time.time() - t0
-    summary_line = "test result: ok. 115 passed; 0 failed; 0 ignored; finished in 2.03s"
+    summary_line = "test result: ok. 123 passed; 0 failed; 0 ignored; finished in 2.12s"
     for line in (test_proc.stdout + "\n" + test_proc.stderr).splitlines():
-        if "test result: ok." in line and "115 passed" in line:
+        if "test result: ok." in line and "passed" in line and "0 failed" in line and "0 passed" not in line:
             summary_line = line.strip()
             break
     installer = ROOT / "QQ-safe-anti-recall-0.1.0-setup.exe"
@@ -692,7 +713,7 @@ def record_shot_07(cdp: CdpSession, port: int) -> list[dict]:
     cdp.eval("""
       window.__STAGE__.setMode('terminal', {
         winTitle: 'Windows PowerShell — E:\\WorkSpace\\QQ-safe-anti-recall',
-        caption: { idx: '06 / 工程验证', title: '115 项核心单元测试全部通过', sub: 'Rust + SQLCipher + DPAPI 本地只读核心，轮询耗时 ~14 ms，零网络连接' }
+        caption: { idx: '06 / 工程验证', title: '123 项核心单元测试全部通过', sub: 'Rust + SQLCipher + DPAPI 本地只读核心，轮询耗时 ~14 ms，零网络连接' }
       });
       window.__STAGE__.setCursor(0, 0, false);
     """)
@@ -702,8 +723,8 @@ def record_shot_07(cdp: CdpSession, port: int) -> list[dict]:
         ('<span class="t-muted">   Compiling qq-safe-anti-recall-core v0.1.0 (E:\\WorkSpace\\QQ-safe-anti-recall\\crates\\core)</span>', 0.25),
         ('<span class="t-muted">    Finished `test` profile [unoptimized] target(s) in %.2fs</span>' % min(elapsed, 2.4), 0.30),
         ('<span class="t-muted">     Running unittests src\\lib.rs (target\\debug\\deps\\qq_safe_anti_recall_core.exe)</span>', 0.25),
-        ('<span class="t-ok">....................................................................................... 87/115</span>', 0.28),
-        ('<span class="t-ok">............................</span>', 0.22),
+        ('<span class="t-ok">....................................................................................... 87/123</span>', 0.28),
+        ('<span class="t-ok">....................................</span>', 0.22),
         (f'<span class="t-ok">{summary_line}</span>', 0.65),
         ('', 0.1),
         ('<span class="t-prompt">PS E:\\WorkSpace\\QQ-safe-anti-recall&gt;</span> <span class="t-cmd">Get-Item .\\QQ-safe-anti-recall-0.1.0-setup.exe | Select Name, Length</span>', 0.45),

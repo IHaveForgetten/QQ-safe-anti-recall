@@ -7,25 +7,31 @@
   },
   {
     "shot": "shot_06_settings_launcher",
-    "t": 3.1,
-    "kind": "click",
-    "detail": "d => [...d.querySelectorAll('nav button'"
-  },
-  {
-    "shot": "shot_06_settings_launcher",
-    "t": 4.033,
+    "t": 2.467,
     "kind": "click",
     "detail": "d => [...d.querySelectorAll('button')].f"
   },
   {
     "shot": "shot_06_settings_launcher",
-    "t": 4.5,
+    "t": 4.267,
+    "kind": "click",
+    "detail": "d => [...d.querySelectorAll('nav button'"
+  },
+  {
+    "shot": "shot_06_settings_launcher",
+    "t": 5.2,
+    "kind": "click",
+    "detail": "d => [...d.querySelectorAll('button')].f"
+  },
+  {
+    "shot": "shot_06_settings_launcher",
+    "t": 5.667,
     "kind": "chime",
     "detail": "launcher_installed"
   },
   {
     "shot": "shot_06_settings_launcher",
-    "t": 5.867,
+    "t": 7.0,
     "kind": "click",
     "detail": "d => [...d.querySelectorAll('nav button'"
   }

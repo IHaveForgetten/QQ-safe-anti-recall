@@ -51,7 +51,7 @@ pub async fn scan_key(app: AppHandle<Wry>, state: State<'_, AppState>) -> CmdRes
         return Err("已经有一个密钥提取任务在运行".into());
     }
     state.scan_cancel.store(false, Ordering::SeqCst);
-    let paths = state.paths.clone();
+    let paths = state.paths_snapshot();
     let settings = state.settings_snapshot();
     let cancel = Arc::clone(&state.scan_cancel);
     let report = tauri::async_runtime::spawn_blocking(move || {
@@ -84,7 +84,12 @@ pub fn cancel_scan(state: State<'_, AppState>) {
 #[tauri::command]
 pub fn list_recalls(state: State<'_, AppState>, filter: RecallFilter) -> CmdResult<Vec<RecallEvent>> {
     let archive = state.archive().map_err(cmd_err)?;
-    archive.list_recalls(&filter).map_err(cmd_err)
+    let app_root = state.paths_snapshot().root;
+    let mut events = archive.list_recalls(&filter).map_err(cmd_err)?;
+    for event in &mut events {
+        qq_safe_anti_recall_core::media::reanchor_content(&app_root, &mut event.content);
+    }
+    Ok(events)
 }
 
 #[tauri::command]
@@ -113,7 +118,8 @@ pub fn get_settings(state: State<'_, AppState>) -> Settings {
 #[tauri::command]
 pub fn update_settings(app: AppHandle<Wry>, state: State<'_, AppState>, settings: Settings) -> CmdResult<Settings> {
     let next = settings.normalized();
-    config::save(&state.paths.config_file(), &next).map_err(cmd_err)?;
+    let paths = state.paths_snapshot();
+    config::save(&paths.config_file(), &next).map_err(cmd_err)?;
     if let Ok(mut slot) = state.settings.lock() {
         *slot = next.clone();
     }
@@ -168,8 +174,9 @@ pub fn take_toast() -> Vec<crate::toast_window::ToastPayload> {
 
 #[tauri::command]
 pub fn open_data_dir(state: State<'_, AppState>) -> CmdResult<()> {
+    let paths = state.paths_snapshot();
     std::process::Command::new("explorer")
-        .arg(&state.paths.root)
+        .arg(&paths.root)
         .spawn()
         .map_err(cmd_err)?;
     Ok(())
@@ -179,11 +186,9 @@ pub fn open_data_dir(state: State<'_, AppState>) -> CmdResult<()> {
 /// reachable, so a value taken from the database can never expose arbitrary files.
 #[tauri::command]
 pub fn media_data(state: State<'_, AppState>, path: String) -> CmdResult<String> {
-    let root = state.paths.root.join("media").canonicalize().map_err(cmd_err)?;
-    let file = std::path::PathBuf::from(&path).canonicalize().map_err(cmd_err)?;
-    if !file.starts_with(&root) {
-        return Err("图片不在保全目录内".into());
-    }
+    let paths = state.paths_snapshot();
+    let file = qq_safe_anti_recall_core::media::resolve_preserved(&paths.root, &path)
+        .ok_or_else(|| "图片不在保全目录内".to_string())?;
     let bytes = std::fs::read(&file).map_err(cmd_err)?;
     if bytes.len() > 20 * 1024 * 1024 {
         return Err("图片过大，无法在界面中显示".into());
@@ -194,33 +199,31 @@ pub fn media_data(state: State<'_, AppState>, path: String) -> CmdResult<String>
 
 #[tauri::command]
 pub fn launcher_status(state: State<'_, AppState>) -> crate::launcher::LauncherStatus {
-    crate::launcher::status(&state.paths)
+    crate::launcher::status(&state.paths_snapshot())
 }
 
 #[tauri::command]
 pub fn install_launcher(state: State<'_, AppState>) -> CmdResult<crate::launcher::LauncherStatus> {
-    crate::launcher::install_shortcut(&state.paths)
+    crate::launcher::install_shortcut(&state.paths_snapshot())
 }
 
 #[tauri::command]
 pub fn restore_launcher(state: State<'_, AppState>) -> CmdResult<crate::launcher::LauncherStatus> {
-    crate::launcher::restore_shortcut(&state.paths)
+    crate::launcher::restore_shortcut(&state.paths_snapshot())
 }
 
 #[tauri::command]
 pub fn launch_qq_now(state: State<'_, AppState>) -> CmdResult<String> {
-    crate::launcher::launch_qq(&state.paths)
+    crate::launcher::launch_qq(&state.paths_snapshot())
 }
 
 /// Open a preserved attachment (video / pptx / markdown …) with its default
 /// application. Only our own media folder is reachable.
 #[tauri::command]
 pub fn open_media_file(state: State<'_, AppState>, path: String) -> CmdResult<()> {
-    let root = state.paths.root.join("media").canonicalize().map_err(cmd_err)?;
-    let file = std::path::PathBuf::from(&path).canonicalize().map_err(cmd_err)?;
-    if !file.starts_with(&root) {
-        return Err("附件不在保全目录内".into());
-    }
+    let paths = state.paths_snapshot();
+    let file = qq_safe_anti_recall_core::media::resolve_preserved(&paths.root, &path)
+        .ok_or_else(|| "附件不在保全目录内".to_string())?;
     std::process::Command::new("explorer")
         .arg(&file)
         .spawn()
@@ -251,7 +254,7 @@ pub fn set_window_icon(app: AppHandle<Wry>, dark: bool) -> CmdResult<()> {
 /// Open the folder the exporter writes into, creating it if this is the first export.
 #[tauri::command]
 pub fn open_export_dir(state: State<'_, AppState>) -> CmdResult<()> {
-    let dir = state.paths.root.join("exports");
+    let dir = state.paths_snapshot().root.join("exports");
     std::fs::create_dir_all(&dir).map_err(cmd_err)?;
     std::process::Command::new("explorer")
         .arg(&dir)
@@ -263,9 +266,53 @@ pub fn open_export_dir(state: State<'_, AppState>) -> CmdResult<()> {
 #[tauri::command]
 pub fn save_diagnostics(state: State<'_, AppState>, text: String) -> CmdResult<String> {
     let stamp = qq_safe_anti_recall_core::poll::now_secs();
-    let path = state.paths.root.join(format!("diagnostics-{stamp}.json"));
+    let path = state.paths_snapshot().root.join(format!("diagnostics-{stamp}.json"));
     std::fs::write(&path, text).map_err(cmd_err)?;
     Ok(path.display().to_string())
+}
+
+#[tauri::command]
+pub fn get_data_dir(state: State<'_, AppState>) -> CmdResult<qq_safe_anti_recall_core::storage::DataDirInfo> {
+    state.data_dir_info()
+}
+
+#[tauri::command]
+pub async fn pick_folder(
+    window: WebviewWindow<Wry>,
+    title: Option<String>,
+    initial_dir: Option<String>,
+) -> CmdResult<Option<String>> {
+    #[cfg(windows)]
+    let owner_hwnd = window.hwnd().ok().map(|h| h.0 as isize);
+    #[cfg(not(windows))]
+    let owner_hwnd: Option<isize> = {
+        let _ = window;
+        None
+    };
+    let title = title.unwrap_or_else(|| "选择文件夹".into());
+    let initial = initial_dir.filter(|s| !s.trim().is_empty()).map(std::path::PathBuf::from);
+    tauri::async_runtime::spawn_blocking(move || crate::folder_picker::pick_folder(owner_hwnd, &title, initial))
+        .await
+        .map_err(cmd_err)?
+        .map(|opt| opt.map(|p| p.to_string_lossy().into_owned()))
+}
+
+#[tauri::command]
+pub async fn set_data_dir(
+    app: AppHandle<Wry>,
+    path: Option<String>,
+) -> CmdResult<qq_safe_anti_recall_core::storage::DataDirInfo> {
+    let target = path
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .map(std::path::PathBuf::from);
+    let handle = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = handle.state::<AppState>();
+        state.relocate_data_dir(&handle, target)
+    })
+    .await
+    .map_err(cmd_err)?
 }
 
 /// One conversation the user may restrict recording to.
@@ -293,8 +340,8 @@ pub struct SessionView {
 #[tauri::command]
 pub async fn list_sessions(app: AppHandle<Wry>, state: State<'_, AppState>) -> CmdResult<Vec<SessionView>> {
     let settings = state.settings_snapshot();
-    let credentials = setup::load_credentials(&state.paths);
-    let paths = state.paths.clone();
+    let paths = state.paths_snapshot();
+    let credentials = setup::load_credentials(&paths);
     tauri::async_runtime::spawn_blocking(move || {
         let mut out: Vec<SessionView> = Vec::new();
         for account in setup::enabled_accounts(&settings) {

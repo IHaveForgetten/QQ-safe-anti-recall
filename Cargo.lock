@@ -3070,6 +3070,7 @@ dependencies = [
  "tauri-plugin-single-instance",
  "tracing",
  "tracing-appender",
+ "windows 0.61.3",
 ]
 
 [[package]]

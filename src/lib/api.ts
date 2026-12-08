@@ -243,6 +243,12 @@ export interface SessionInfo {
   rows: number;
 }
 
+export interface DataDirInfo {
+  current: string;
+  defaultDir: string;
+  isCustom: boolean;
+}
+
 /** Everything the UI may ask the shell to do. Implemented by Tauri IPC or the preview bridge. */
 export interface Backend {
   getStatus(): Promise<AppStatus>;
@@ -261,6 +267,9 @@ export interface Backend {
   /** Write a diagnostic report into the data directory; returns the file path. */
   saveDiagnostics(text: string): Promise<string>;
   openDataDir(): Promise<void>;
+  getDataDir(): Promise<DataDirInfo>;
+  pickFolder(title?: string, initialDir?: string | null): Promise<string | null>;
+  setDataDir(path: string | null): Promise<DataDirInfo>;
   /** Resize the main window for its current purpose. */
   setPhase(phase: "wizard" | "main"): Promise<void>;
   focusRecall(id: number): Promise<void>;

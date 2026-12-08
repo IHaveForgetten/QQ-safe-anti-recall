@@ -1,5 +1,71 @@
 [
   {
+    "shot": "shot_01_intro",
+    "t": 0.0,
+    "kind": "whoosh",
+    "detail": "intro"
+  },
+  {
+    "shot": "shot_01_intro",
+    "t": 2.3,
+    "kind": "chime",
+    "detail": "brand_reveal"
+  },
+  {
+    "shot": "shot_02_toast_desktop",
+    "t": 0.8,
+    "kind": "pop",
+    "detail": "qq_msg_send"
+  },
+  {
+    "shot": "shot_02_toast_desktop",
+    "t": 2.5,
+    "kind": "pop",
+    "detail": "qq_msg_recalled"
+  },
+  {
+    "shot": "shot_02_toast_desktop",
+    "t": 3.3,
+    "kind": "chime",
+    "detail": "toast_popup"
+  },
+  {
+    "shot": "shot_02_toast_desktop",
+    "t": 6.867,
+    "kind": "click",
+    "detail": "toast_jump"
+  },
+  {
+    "shot": "shot_03_wizard",
+    "t": 2.6,
+    "kind": "click",
+    "detail": "d => [...d.querySelectorAll('button')].f"
+  },
+  {
+    "shot": "shot_03_wizard",
+    "t": 4.267,
+    "kind": "click",
+    "detail": "d => [...d.querySelectorAll('button')].f"
+  },
+  {
+    "shot": "shot_03_wizard",
+    "t": 6.467,
+    "kind": "chime",
+    "detail": "key_verified"
+  },
+  {
+    "shot": "shot_03_wizard",
+    "t": 7.8,
+    "kind": "click",
+    "detail": "d => [...d.querySelectorAll('button')].f"
+  },
+  {
+    "shot": "shot_03_wizard",
+    "t": 9.733,
+    "kind": "click",
+    "detail": "d => [...d.querySelectorAll('button')].f"
+  },
+  {
     "shot": "shot_04_timeline",
     "t": 1.567,
     "kind": "click",
@@ -67,32 +133,128 @@
   },
   {
     "shot": "shot_04_timeline",
-    "t": 11.4,
+    "t": 11.733,
     "kind": "click",
     "detail": "d => d.querySelector('button.brand-toggl"
   },
   {
-    "shot": "shot_02_toast_desktop",
-    "t": 0.8,
-    "kind": "pop",
-    "detail": "qq_msg_send"
-  },
-  {
-    "shot": "shot_02_toast_desktop",
-    "t": 2.5,
-    "kind": "pop",
-    "detail": "qq_msg_recalled"
-  },
-  {
-    "shot": "shot_02_toast_desktop",
-    "t": 3.3,
-    "kind": "chime",
-    "detail": "toast_popup"
-  },
-  {
-    "shot": "shot_02_toast_desktop",
-    "t": 6.867,
+    "shot": "shot_05_export",
+    "t": 0.967,
     "kind": "click",
-    "detail": "toast_jump"
+    "detail": "d => [...d.querySelectorAll('section[ari"
+  },
+  {
+    "shot": "shot_05_export",
+    "t": 1.567,
+    "kind": "chime",
+    "detail": "export_done"
+  },
+  {
+    "shot": "shot_05_export",
+    "t": 2.5,
+    "kind": "whoosh",
+    "detail": "switch_html"
+  },
+  {
+    "shot": "shot_05_export",
+    "t": 3.767,
+    "kind": "click",
+    "detail": "d => d.querySelector('.session-item[data"
+  },
+  {
+    "shot": "shot_05_export",
+    "t": 5.233,
+    "kind": "click",
+    "detail": "d => d.querySelector('.session-item[data"
+  },
+  {
+    "shot": "shot_05_export",
+    "t": 6.033,
+    "kind": "click",
+    "detail": "d => d.getElementById('themeBtn')"
+  },
+  {
+    "shot": "shot_05_export",
+    "t": 6.967,
+    "kind": "click",
+    "detail": "d => d.getElementById('msgSearch')"
+  },
+  {
+    "shot": "shot_05_export",
+    "t": 7.1,
+    "kind": "key",
+    "detail": "撤"
+  },
+  {
+    "shot": "shot_05_export",
+    "t": 7.2,
+    "kind": "key",
+    "detail": "回"
+  },
+  {
+    "shot": "shot_06_settings_launcher",
+    "t": 0.467,
+    "kind": "click",
+    "detail": "d => [...d.querySelectorAll('nav button'"
+  },
+  {
+    "shot": "shot_06_settings_launcher",
+    "t": 2.467,
+    "kind": "click",
+    "detail": "d => [...d.querySelectorAll('button')].f"
+  },
+  {
+    "shot": "shot_06_settings_launcher",
+    "t": 4.267,
+    "kind": "click",
+    "detail": "d => [...d.querySelectorAll('nav button'"
+  },
+  {
+    "shot": "shot_06_settings_launcher",
+    "t": 5.2,
+    "kind": "click",
+    "detail": "d => [...d.querySelectorAll('button')].f"
+  },
+  {
+    "shot": "shot_06_settings_launcher",
+    "t": 5.667,
+    "kind": "chime",
+    "detail": "launcher_installed"
+  },
+  {
+    "shot": "shot_06_settings_launcher",
+    "t": 7.0,
+    "kind": "click",
+    "detail": "d => [...d.querySelectorAll('nav button'"
+  },
+  {
+    "shot": "shot_07_terminal",
+    "t": 0.0,
+    "kind": "key",
+    "detail": "term_cmd"
+  },
+  {
+    "shot": "shot_07_terminal",
+    "t": 1.867,
+    "kind": "chime",
+    "detail": "tests_pass"
+  },
+  {
+    "shot": "shot_07_terminal",
+    "t": 2.633,
+    "kind": "key",
+    "detail": "term_cmd"
+  },
+  {
+    "shot": "shot_07_terminal",
+    "t": 3.7,
+    "kind": "key",
+    "detail": "term_cmd"
+  },
+  {
+    "shot": "shot_08_outro",
+    "t": 0.0,
+    "kind": "chime",
+    "detail": "outro"
   }
 ]

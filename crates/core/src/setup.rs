@@ -99,10 +99,15 @@ pub fn is_enabled(settings: &Settings, account: &str) -> bool {
     settings.enabled_accounts.is_empty() || settings.enabled_accounts.iter().any(|a| a == account)
 }
 
-/// Accounts that should be monitored, most recently active first.
-pub fn enabled_accounts(settings: &Settings) -> Vec<AccountDb> {
+/// Every account discovered under `Tencent Files`, most recently active first.
+pub fn all_accounts(settings: &Settings) -> Vec<AccountDb> {
     let root = tencent_files_root(settings.tencent_files_dir.as_deref().map(Path::new));
     discover_accounts_in(&root)
+}
+
+/// Accounts that should be monitored, most recently active first.
+pub fn enabled_accounts(settings: &Settings) -> Vec<AccountDb> {
+    all_accounts(settings)
         .into_iter()
         .filter(|a| is_enabled(settings, &a.account))
         .collect()
@@ -283,9 +288,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         seeded("111", dir.path());
         seeded("222", dir.path());
-        let all = enabled_accounts(&settings_in(dir.path()));
+        let s = settings_in(dir.path());
+        assert_eq!(all_accounts(&s).len(), 2);
+        let all = enabled_accounts(&s);
         assert_eq!(all.len(), 2);
         let one = Settings { enabled_accounts: vec!["222".into()], ..settings_in(dir.path()) };
+        assert_eq!(all_accounts(&one).len(), 2);
         let names: Vec<String> = enabled_accounts(&one).into_iter().map(|a| a.account).collect();
         assert_eq!(names, vec!["222"]);
     }

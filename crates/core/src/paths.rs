@@ -13,6 +13,13 @@ use crate::secret::SecretStore;
 use crate::snapshot::SnapshotPaths;
 
 pub const APP_DIR_NAME: &str = "QQ-safe-anti-recall";
+pub const DATA_DIR_POINTER: &str = "data-dir.json";
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DataDirPointer {
+    data_dir: String,
+}
 
 #[derive(Debug, Clone)]
 pub struct AppPaths {
@@ -20,12 +27,36 @@ pub struct AppPaths {
 }
 
 impl AppPaths {
-    /// `%LOCALAPPDATA%\QQ-safe-anti-recall`
-    pub fn system() -> CoreResult<Self> {
+    /// Default `%LOCALAPPDATA%\QQ-safe-anti-recall`.
+    pub fn default_root() -> CoreResult<PathBuf> {
         let base = std::env::var_os("LOCALAPPDATA")
             .map(PathBuf::from)
             .ok_or_else(|| CoreError::Config("无法确定 LocalAppData 目录".into()))?;
-        Ok(Self { root: base.join(APP_DIR_NAME) })
+        Ok(base.join(APP_DIR_NAME))
+    }
+
+    /// Resolve effective paths from `default_root`, following `data-dir.json`
+    /// when a valid custom absolute directory is configured.
+    pub fn resolve_from(default_root: PathBuf) -> Self {
+        let pointer_path = default_root.join(DATA_DIR_POINTER);
+        if let Ok(text) = std::fs::read_to_string(&pointer_path) {
+            if let Ok(pointer) = serde_json::from_str::<DataDirPointer>(&text) {
+                let trimmed = pointer.data_dir.trim();
+                if !trimmed.is_empty() {
+                    let custom = PathBuf::from(trimmed);
+                    if custom.is_absolute() && !custom.is_file() {
+                        return Self { root: custom };
+                    }
+                }
+            }
+        }
+        Self { root: default_root }
+    }
+
+    /// Active data directory (default `%LOCALAPPDATA%\QQ-safe-anti-recall` or
+    /// the custom location pointed to by `data-dir.json`).
+    pub fn system() -> CoreResult<Self> {
+        Ok(Self::resolve_from(Self::default_root()?))
     }
 
     pub fn new(root: impl Into<PathBuf>) -> Self {
@@ -65,6 +96,31 @@ impl AppPaths {
                 .map_err(|e| CoreError::Config(format!("无法创建目录 {}：{e}", dir.display())))?;
         }
         Ok(())
+    }
+}
+
+/// Persist or clear the custom data-directory pointer in `default_root`.
+pub fn save_data_dir_pointer(default_root: &Path, target: Option<&Path>) -> CoreResult<()> {
+    let pointer_path = default_root.join(DATA_DIR_POINTER);
+    match target {
+        None => match std::fs::remove_file(&pointer_path) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(CoreError::Config(format!("无法移除存储位置配置：{e}"))),
+        },
+        Some(custom) => {
+            std::fs::create_dir_all(default_root)
+                .map_err(|e| CoreError::Config(format!("无法创建配置目录：{e}")))?;
+            let payload = DataDirPointer {
+                data_dir: custom.to_string_lossy().into_owned(),
+            };
+            let text = serde_json::to_string_pretty(&payload)
+                .map_err(|e| CoreError::Config(format!("无法序列化存储位置配置：{e}")))?;
+            let tmp = PathBuf::from(format!("{}.tmp", pointer_path.display()));
+            std::fs::write(&tmp, text)
+                .and_then(|()| std::fs::rename(&tmp, &pointer_path))
+                .map_err(|e| CoreError::Config(format!("无法保存存储位置配置：{e}")))
+        }
     }
 }
 
@@ -335,10 +391,39 @@ mod tests {
     }
 
     #[test]
-    fn system_paths_use_local_app_data() {
+    fn system_paths_use_local_app_data_or_pointer() {
         let p = AppPaths::system().unwrap();
+        let default = AppPaths::default_root().unwrap();
         let base = std::env::var_os("LOCALAPPDATA").unwrap();
-        assert_eq!(p.root, PathBuf::from(base).join(APP_DIR_NAME));
+        assert_eq!(default, PathBuf::from(base).join(APP_DIR_NAME));
+        assert!(!p.root.as_os_str().is_empty());
+    }
+
+    #[test]
+    fn resolve_from_follows_pointer_and_falls_back_safely() {
+        let dir = tempfile::tempdir().unwrap();
+        let default_root = dir.path().join("default");
+        let custom_root = dir.path().join("custom");
+        std::fs::create_dir_all(&default_root).unwrap();
+        std::fs::create_dir_all(&custom_root).unwrap();
+
+        // No pointer: defaults to `default_root`.
+        assert_eq!(AppPaths::resolve_from(default_root.clone()).root, default_root);
+
+        // Save custom pointer -> resolves to `custom_root`.
+        save_data_dir_pointer(&default_root, Some(&custom_root)).unwrap();
+        assert_eq!(AppPaths::resolve_from(default_root.clone()).root, custom_root);
+
+        // Clear pointer -> reverts to `default_root`.
+        save_data_dir_pointer(&default_root, None).unwrap();
+        assert!(!default_root.join(DATA_DIR_POINTER).exists());
+        assert_eq!(AppPaths::resolve_from(default_root.clone()).root, default_root);
+
+        // Corrupt or relative pointer -> falls back cleanly to `default_root`.
+        std::fs::write(default_root.join(DATA_DIR_POINTER), b"{not json").unwrap();
+        assert_eq!(AppPaths::resolve_from(default_root.clone()).root, default_root);
+        std::fs::write(default_root.join(DATA_DIR_POINTER), br#"{"dataDir":"relative/path"}"#).unwrap();
+        assert_eq!(AppPaths::resolve_from(default_root.clone()).root, default_root);
     }
 
     #[test]

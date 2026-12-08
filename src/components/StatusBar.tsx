@@ -48,14 +48,15 @@ export function describeKeyStatus(accounts: { hasKey: boolean }[]): {
 export function StatusBar() {
   const { status } = useApp();
   const now = useNow();
-  const account = status.accounts.find((a) => a.hasKey) ?? status.accounts[0];
-  const extraAccounts = Math.max(status.accounts.length - 1, 0);
-  const keyStatus = describeKeyStatus(status.accounts);
+  const enabledAccounts = status.accounts.filter((a) => a.enabled);
+  const account = enabledAccounts.find((a) => a.hasKey) ?? enabledAccounts[0];
+  const extraAccounts = Math.max(enabledAccounts.length - 1, 0);
+  const keyStatus = describeKeyStatus(enabledAccounts);
 
   const items: { label: string; value: string; tone?: "ok" | "warn" | "bad"; title?: string }[] = [
     {
       label: "账号",
-      value: account ? maskId(account.account) + (extraAccounts ? ` 等 ${status.accounts.length} 个` : "") : "未发现",
+      value: account ? maskId(account.account) + (extraAccounts ? ` 等 ${enabledAccounts.length} 个` : "") : "未发现",
       tone: account ? "ok" : "warn",
     },
     { label: "密钥", value: keyStatus.value, tone: keyStatus.tone, title: keyStatus.title },

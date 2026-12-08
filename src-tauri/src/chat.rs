@@ -118,7 +118,7 @@ fn from_archived(message: &ArchivedMessage, recall: Option<&RecallEvent>) -> Cha
     }
 }
 
-fn find_media(content: &RecalledContent, store: &MediaStore) -> Option<String> {
+fn find_media(content: &RecalledContent, store: &MediaStore, app_root: &Path) -> Option<String> {
     let (name, size, existing): (&str, Option<i64>, Option<&str>) = match content {
         RecalledContent::Image { file_name, local_path } => (
             file_name.as_deref().unwrap_or(""),
@@ -137,8 +137,13 @@ fn find_media(content: &RecalledContent, store: &MediaStore) -> Option<String> {
         ),
         _ => return None,
     };
-    if let Some(path) = existing.filter(|p| Path::new(p).is_file()) {
-        return Some(path.to_string());
+    if let Some(path) = existing {
+        if let Some(resolved) = qq_safe_anti_recall_core::media::resolve_preserved(app_root, path) {
+            return Some(resolved.to_string_lossy().into_owned());
+        }
+        if Path::new(path).is_file() {
+            return Some(path.to_string());
+        }
     }
     if name.is_empty() {
         return None;
@@ -220,7 +225,7 @@ pub fn read_chat(
                     let key = marker_key(&table.name, row.key);
                     seen.insert(key.clone());
                     let mut message = from_archived(&archived, markers.get(&key));
-                    message.media_path = find_media(&message.content, &store);
+                    message.media_path = find_media(&message.content, &store, app_root);
                     out.push(message);
                 }
                 offset += count;
@@ -242,7 +247,7 @@ pub fn read_chat(
             let mut message = from_recall(event);
             message.src_table = table.clone();
             message.row_key = *key;
-            message.media_path = find_media(&message.content, &store);
+            message.media_path = find_media(&message.content, &store, app_root);
             out.push(message);
         }
     } else {
@@ -254,7 +259,7 @@ pub fn read_chat(
             let mut message = from_recall(event);
             message.src_table = table.clone();
             message.row_key = *key;
-            message.media_path = find_media(&message.content, &store);
+            message.media_path = find_media(&message.content, &store, app_root);
             out.push(message);
         }
     }

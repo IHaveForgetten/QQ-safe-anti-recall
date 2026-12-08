@@ -30,6 +30,7 @@ pub mod secret;
 pub mod sessions;
 pub mod setup;
 pub mod snapshot;
+pub mod storage;
 
 #[cfg(any(test, feature = "test-util"))]
 pub mod testutil;

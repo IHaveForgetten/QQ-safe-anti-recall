@@ -1,0 +1,26 @@
+[
+  {
+    "shot": "shot_07_terminal",
+    "t": 0.0,
+    "kind": "key",
+    "detail": "term_cmd"
+  },
+  {
+    "shot": "shot_07_terminal",
+    "t": 1.867,
+    "kind": "chime",
+    "detail": "tests_pass"
+  },
+  {
+    "shot": "shot_07_terminal",
+    "t": 2.633,
+    "kind": "key",
+    "detail": "term_cmd"
+  },
+  {
+    "shot": "shot_07_terminal",
+    "t": 3.7,
+    "kind": "key",
+    "detail": "term_cmd"
+  }
+]

@@ -34,7 +34,7 @@ function buildReport(d: Diagnostics, accounts: { account: string }[]): string {
     "账号:",
     ...d.accounts.map((a) => {
       const form = d.keyForms[a.account];
-      return `  - ${a.masked}  密钥: ${a.hasKey ? `已就绪${form ? `（${FORM_LABELS[form]}）` : ""}` : "待提取"}  消息库 ${formatBytes(a.dbBytes)}  最近校验 ${a.lastVerifiedAt ? formatDateTime(a.lastVerifiedAt) : "尚未"}`;
+      return `  - ${a.masked}${a.enabled ? "" : "（已排除）"}  密钥: ${a.hasKey ? `已就绪${form ? `（${FORM_LABELS[form]}）` : ""}` : "待提取"}  消息库 ${formatBytes(a.dbBytes)}  最近校验 ${a.lastVerifiedAt ? formatDateTime(a.lastVerifiedAt) : "尚未"}`;
     }),
     "",
     "消息表:",
@@ -153,6 +153,7 @@ export function DiagnosticsPage() {
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-mono text-sm font-medium">{a.masked}</span>
                     {a.hasKey ? <Badge variant="success">密钥已就绪</Badge> : <Badge variant="recall">待提取密钥</Badge>}
+                    {!a.enabled && <Badge variant="secondary">已排除</Badge>}
                     <span className="ml-auto text-xs tabular-nums text-muted-foreground">消息库 {formatBytes(a.dbBytes)}</span>
                   </div>
                   <div className="mt-1.5 font-mono text-xs leading-5 text-muted-foreground">{maskPath(a.dbPath, accounts)}</div>

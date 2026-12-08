@@ -263,8 +263,18 @@ impl MediaStore {
             RecalledContent::File { file_name, size, local_path } => (file_name.clone(), local_path, *size, false),
             _ => return false,
         };
-        if local_path.as_deref().is_some_and(|p| Path::new(p).starts_with(&self.media_dir)) {
-            return true;
+        if let Some(existing) = local_path.as_deref() {
+            if Path::new(existing).starts_with(&self.media_dir) {
+                return true;
+            }
+            if let Some(relocated) = self
+                .media_dir
+                .parent()
+                .and_then(|app_root| resolve_preserved(app_root, existing))
+            {
+                *local_path = Some(relocated.to_string_lossy().into_owned());
+                return true;
+            }
         }
 
         let name = file_name.unwrap_or_default();
@@ -344,6 +354,36 @@ impl MediaStore {
         }
         *local_path = Some(destination.to_string_lossy().into_owned());
         true
+    }
+}
+
+/// Resolve a preserved attachment inside `<app_root>/media`, seamlessly
+/// re-anchoring paths stored before the data directory was relocated.
+pub fn resolve_preserved(app_root: &Path, stored_path: &str) -> Option<PathBuf> {
+    let media_dir = app_root.join("media").canonicalize().ok()?;
+    if let Ok(direct) = PathBuf::from(stored_path).canonicalize() {
+        if direct.is_file() && direct.starts_with(&media_dir) {
+            return Some(direct);
+        }
+    }
+    let name = Path::new(stored_path).file_name()?;
+    let candidate = media_dir.join(name).canonicalize().ok()?;
+    (candidate.is_file() && candidate.starts_with(&media_dir)).then_some(candidate)
+}
+
+/// Update any preserved `local_path` inside `content` if its file moved to the
+/// current `<app_root>/media` folder.
+pub fn reanchor_content(app_root: &Path, content: &mut RecalledContent) {
+    let local_path = match content {
+        RecalledContent::Image { local_path, .. }
+        | RecalledContent::Video { local_path, .. }
+        | RecalledContent::File { local_path, .. } => local_path,
+        _ => return,
+    };
+    if let Some(stored) = local_path.as_deref() {
+        if let Some(resolved) = resolve_preserved(app_root, stored) {
+            *local_path = Some(resolved.to_string_lossy().into_owned());
+        }
     }
 }
 
@@ -466,5 +506,35 @@ mod tests {
         assert_eq!(base64_encode(b"f"), "Zg==");
         assert_eq!(base64_encode(b"fo"), "Zm8=");
         assert_eq!(base64_encode(b"foo"), "Zm9v");
+    }
+
+    #[test]
+    fn resolve_preserved_reanchors_moved_media_and_blocks_traversal() {
+        let dir = tempfile::tempdir().unwrap();
+        let old_app = dir.path().join("old-app");
+        let new_app = dir.path().join("new-app");
+        let media_dir = new_app.join("media");
+        fs::create_dir_all(&media_dir).unwrap();
+        let file_name = "24d3f703e9e4b6340a1d4179cb9f7722.png";
+        fs::write(media_dir.join(file_name), b"PNG").unwrap();
+        let outside = new_app.join("secret.txt");
+        fs::write(&outside, b"TOP-SECRET").unwrap();
+
+        let stored_old = old_app.join("media").join(file_name);
+        let resolved = resolve_preserved(&new_app, &stored_old.to_string_lossy()).unwrap();
+        assert_eq!(resolved, media_dir.join(file_name).canonicalize().unwrap());
+
+        // Traversal outside `media/` must never resolve, even via direct canonicalize.
+        assert!(resolve_preserved(&new_app, &outside.to_string_lossy()).is_none());
+        let traversal = media_dir.join("..").join("secret.txt");
+        assert!(resolve_preserved(&new_app, &traversal.to_string_lossy()).is_none());
+
+        let mut content = RecalledContent::Image {
+            file_name: Some(file_name.into()),
+            local_path: Some(stored_old.to_string_lossy().into_owned()),
+        };
+        reanchor_content(&new_app, &mut content);
+        let RecalledContent::Image { local_path, .. } = content else { panic!("shape") };
+        assert_eq!(PathBuf::from(local_path.unwrap()), resolved);
     }
 }

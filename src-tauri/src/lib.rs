@@ -4,6 +4,7 @@ mod chat;
 mod commands;
 mod diagnostics;
 mod export;
+mod folder_picker;
 mod launcher;
 mod state;
 mod toast_window;
@@ -95,6 +96,9 @@ pub fn run() {
             export::export_recalls,
             export::export_chat,
             commands::open_data_dir,
+            commands::get_data_dir,
+            commands::pick_folder,
+            commands::set_data_dir,
             commands::open_export_dir,
             commands::media_data,
             commands::open_media_file,
